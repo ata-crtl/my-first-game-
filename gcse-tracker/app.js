@@ -408,8 +408,6 @@ function vOverview() {
   const mig = S.migrate ? `<div class="resume"><b>${plural(S.migrate, 'paper')} saved only on this device</b><button class="btn small pri" data-act="migrate">Move into my synced papers</button></div>` : '';
   if (!papers.length) {
     return `<section class="band"><div class="wrap">
-      <h1>Log a paper. See exactly what to fix.</h1>
-      <p class="lede">Mark a past paper, then enter each question's marks, the topic it tests and why you dropped marks. The tracker ranks your weakest topics, spots mistake patterns and builds your redo list.</p>
       <div class="steps"><div><b>I. Mark the paper</b>Use the official mark scheme.</div><div><b>II. Log each question</b>Marks, topic and why you lost marks – about 3 minutes.</div><div><b>III. Fix the right things</b>Weak topics, redo list and a revision plan from Claude.</div></div>
       <a class="btn pri" href="#log">Log your first paper</a>${resume}${mig}
     </div></section>
