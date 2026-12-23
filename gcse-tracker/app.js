@@ -504,7 +504,7 @@ function vEditor() {
     : `<label class="f">${d.kind === 'mock' ? 'Mock name' : 'Where is it from?'}<input data-d="label" value="${esc(d.label)}" placeholder="${d.kind === 'mock' ? 'e.g. December mocks' : 'e.g. Save My Exams set 3'}"></label>`;
   return `<section class="band"><div class="wrap"><h1>${d.id ? 'Edit paper' : 'Log a paper'}</h1><p class="lede${d.id ? ' nodrop' : ''}">${d.id ? esc(subj(d.subjectId)?.name || '') + ' · ' + esc(paperName(d)) + ' · ' + esc(seriesLabel(d)) : "Pick the paper, then enter each question's marks. When you drop marks, tag why. Everything saves to your tracker when you press Save."}</p></div></section>
   <div class="wrap section form" id="ed">
-    <div><h3 style="margin-bottom:10px">Subject</h3><div class="chips">${sc}</div></div>
+    <div><h3 style="margin-bottom:10px">Subject</h3><div class="chips">${sc}<button type="button" class="chip" data-act="newSubj" data-ctx="ed" style="border-style:dashed">+ Your own subject</button></div></div>
     ${s ? `<div><h3 style="margin-bottom:10px">Paper</h3><div class="chips">${pc}</div></div>` : ''}
     ${s ? `<div class="two">
       <label class="f">Type<select data-d="kind"><option value="past" ${d.kind === 'past' ? 'selected' : ''}>Past paper</option><option value="mock" ${d.kind === 'mock' ? 'selected' : ''}>Mock exam</option><option value="other" ${d.kind === 'other' ? 'selected' : ''}>Practice / other</option></select></label>
@@ -771,6 +771,61 @@ MARK SCHEME – at the very end, the answers and how marks are awarded.`;
   $('#again').onclick = () => run(false);
 }
 
+// ---------- your own subjects ----------
+const PROW_CSS = '<style>.prow,.prow-h{display:grid;grid-template-columns:minmax(0,1fr) 76px 76px 44px;gap:8px;align-items:center}.prow-h{margin-bottom:6px;letter-spacing:.08em;text-transform:uppercase}.prow-n{display:none;margin-bottom:6px;letter-spacing:.08em;text-transform:uppercase}@media (max-width:560px){.prow-n{display:block}.prow{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px}.prow [data-pf=name]{grid-column:1/-1}.prow-h{display:none}#ns-papers{gap:16px!important}}</style>';
+function paperRow(p, locked) {
+  return `<div class="prow" data-id="${esc(p?.id || '')}">
+    <input data-pf="name" maxlength="60" value="${esc(p?.name || '')}" placeholder="Paper name, e.g. Paper 1 Listening" aria-label="Paper name">
+    <input data-pf="max" inputmode="numeric" maxlength="3" value="${esc(p?.max ?? '')}" placeholder="Marks" aria-label="Total marks">
+    <input data-pf="mins" inputmode="numeric" maxlength="3" value="${esc(p?.mins ?? '')}" placeholder="Minutes" aria-label="Minutes">
+    ${locked ? '<span class="xs mut" style="text-align:center" title="You\'ve logged this paper, so it can be renamed but not removed">logged</span>' : '<button type="button" class="x" data-rm aria-label="Remove this paper">×</button>'}
+  </div>`;
+}
+const loggedPaper = (sid, pid) => [...S.papers.values()].some(lp => lp.subjectId === sid && lp.paperId === pid);
+function subjectDialog(sub, ctx) {
+  const topics = sub ? sub.groups.flatMap(g => g.topics) : [];
+  const rows = sub ? sub.papers.map(p => paperRow(p, loggedPaper(sub.id, p.id))).join('') : paperRow(null);
+  openDlg(`<div class="dlg"><header><h2>${sub ? 'Edit ' + esc(sub.name) : 'Add your own subject'}</h2><button type="button" class="x" data-act="close" aria-label="Close">×</button></header>
+    <div class="body form">
+      <label class="f">Subject name<input id="ns-name" autofocus maxlength="60" value="${esc(sub?.name || '')}" placeholder="e.g. Spanish" autocomplete="off"></label>
+      <div class="two"><label class="f">Exam board (optional)<input id="ns-board" maxlength="30" value="${esc(sub?.board || '')}" placeholder="e.g. AQA"></label>
+        <label class="f">Spec code (optional)<input id="ns-code" maxlength="20" value="${esc(sub?.code || '')}" placeholder="e.g. 8698"></label></div>
+      ${PROW_CSS}<div><div class="xs mut prow-h"><span>Papers</span><span>Marks</span><span>Minutes</span><span></span></div><div class="xs mut prow-n">Papers</div>
+        <div id="ns-papers" style="display:grid;gap:8px">${rows}</div>
+        <div class="chips" style="margin-top:10px"><button type="button" class="btn small ghost" id="ns-addp">+ Add a paper</button></div>
+        <p class="xs mut" style="margin-top:6px">Marks and minutes are optional.</p></div>
+      <label class="f">Topics – one per line (optional)<textarea id="ns-topics" placeholder="Identity and culture&#10;Local area, holiday and travel">${esc(topics.join('\n'))}</textarea></label>
+      <p class="xs mut" style="margin-top:-6px">You tag each question with a topic, so your weakest ones can be ranked. You can add more later.</p>
+    </div>
+    <footer><button type="button" class="btn ghost" data-act="close">Cancel</button><button type="button" class="btn pri" id="ns-save">${sub ? 'Save changes' : 'Add subject'}</button></footer></div>`);
+  const list = $('#ns-papers');
+  list.addEventListener('click', e => { const rm = e.target.closest('[data-rm]'); if (rm) rm.closest('.prow').remove(); });
+  $('#ns-addp').onclick = () => { if (list.children.length >= 12) return toast('Up to 12 papers'); list.insertAdjacentHTML('beforeend', paperRow(null)); list.lastElementChild.querySelector('input').focus(); };
+  $('#ns-save').onclick = () => saveSubject(sub, ctx);
+}
+async function saveSubject(sub, ctx) {
+  const name = $('#ns-name').value.trim().replace(/\s+/g, ' ').slice(0, 60);
+  if (!name) { toast('Give the subject a name'); $('#ns-name').focus(); return; }
+  if (allSubjects().some(x => x.id !== sub?.id && x.name.toLowerCase() === name.toLowerCase())) { toast('You already have a subject called ' + name); return; }
+  const int = (v, hi) => { const n = parseInt(String(v).trim(), 10); return n > 0 && n <= hi ? n : null; };
+  let papers = $$('#ns-papers .prow').map(r => ({ id: r.dataset.id || null, name: $('[data-pf=name]', r).value.trim().replace(/\s+/g, ' ').slice(0, 60), max: int($('[data-pf=max]', r).value, 999), mins: int($('[data-pf=mins]', r).value, 600) }))
+    .filter(p => p.id || p.name || p.max != null || p.mins != null);
+  papers.forEach((p, i) => { if (!p.name) p.name = 'Paper ' + (i + 1); });
+  if (!papers.length) papers = [{ id: null, name: 'Paper 1', max: null, mins: null }];
+  const used = new Set(sub ? sub.papers.map(p => p.id) : []); let n = 0;
+  papers.forEach(p => { if (!p.id) { do { p.id = 'p' + (++n); } while (used.has(p.id)); used.add(p.id); } });
+  const topics = [...new Set($('#ns-topics').value.split('\n').map(t => t.trim().slice(0, 80)).filter(Boolean))].slice(0, 300);
+  const rec = { id: sub?.id || 'c_' + newId(), name, board: $('#ns-board').value.trim().slice(0, 30), code: $('#ns-code').value.trim().slice(0, 20), tier: '', papers, groups: topics.length ? [{ name: 'Topics', topics }] : [] };
+  const ok = await saveProfile(p => { const i = p.custom.findIndex(x => x.id === rec.id); if (i >= 0) p.custom[i] = rec; else p.custom.push(rec); p.hidden = p.hidden.filter(x => x !== rec.id); });
+  if (!ok) return;
+  closeDlg(); toast(sub ? 'Saved' : name + ' added');
+  if (ctx === 'ed' && S.draft) {
+    const d = S.draft; d.subjectId = rec.id; d.paperId = ''; d.questions = []; d.bounds = {}; persistDraft();
+    if (rec.papers.length === 1) return acts.dpaper({ dataset: { p: rec.papers[0].id } });
+  }
+  render();
+}
+
 // ---------- paper detail ----------
 function vPaper() {
   const p = S.papers.get(S.arg);
@@ -978,7 +1033,8 @@ function vPlan() {
 
 // ---------- subjects & backup ----------
 function vSubjects() {
-  return `<section class="band"><div class="wrap"><h1>Subjects</h1><p class="lede">Set target grades, add your own topics, hide subjects you've dropped or add new ones. Topic lists come from each board's specification.</p></div></section>
+  return `<section class="band"><div class="wrap"><h1>Subjects</h1><p class="lede">Set target grades, add your own topics and hide subjects you don't take. Taking something that isn't listed? Add it as your own subject.</p>
+    <div class="chips" style="margin-top:16px"><button type="button" class="btn pri" data-act="newSubj">Add your own subject</button></div></div></section>
   <section class="section"><div class="wrap"><div class="cards">${allSubjects().map(s => { const hid = S.profile.hidden.includes(s.id); const ex = extraTopics(s.id);
     return `<div class="card" style="cursor:default" data-s="${esc(s.id)}"><div class="row">${emblem(s.id)}<h3>${esc(s.name)}</h3>${hid ? '<span class="tag">Hidden</span>' : ''}</div>
       <span class="sm mut">${esc(subjCode(s))}</span>
@@ -986,13 +1042,8 @@ function vSubjects() {
       <label class="f">Target grade<select data-target="${esc(s.id)}"><option value="">Not set</option>${GRADES.map(g => `<option ${S.profile.targets[s.id] === g ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
       <span class="sm">${specTopics(s).length} spec topics${ex.length ? ` + ${ex.length} of your own` : ''}</span>
       <div style="display:flex;gap:8px"><input placeholder="Add a topic" data-newtopic="${esc(s.id)}" aria-label="New topic for ${esc(s.name)}"><button class="btn small ghost" data-act="addTopic" data-s="${esc(s.id)}">Add</button></div>
-      <div class="chips"><button class="btn small ghost" data-act="toggleHide" data-s="${esc(s.id)}">${hid ? 'Show' : 'Hide'}</button>${s.id.startsWith('c_') ? `<button class="btn small ghost red" data-act="delSubj" data-s="${esc(s.id)}">Delete</button>` : ''}</div></div>`; }).join('')}</div></div></section>
-  <section class="section"><div class="wrap narrow"><h2>Add a subject</h2>
-    <div class="form" style="margin-top:14px">
-      <div class="two"><label class="f">Subject name<input id="ns-name" placeholder="e.g. Spanish"></label><label class="f">Exam board<input id="ns-board" placeholder="e.g. AQA"></label><label class="f">Spec code<input id="ns-code" placeholder="e.g. 8698"></label></div>
-      <label class="f">Papers – one per line, as name and marks<textarea id="ns-papers" placeholder="Paper 1 Listening, 50&#10;Paper 2 Speaking, 50"></textarea></label>
-      <label class="f">Topics – one per line (optional)<textarea id="ns-topics" placeholder="Identity and culture&#10;Local area, holiday and travel"></textarea></label>
-      <div><button class="btn pri" data-act="addSubj">Add subject</button></div></div></div></section>
+      <div class="chips"><button class="btn small ghost" data-act="toggleHide" data-s="${esc(s.id)}">${hid ? 'Show' : 'Hide'}</button>${s.id.startsWith('c_') ? `<button class="btn small ghost" data-act="editSubj" data-s="${esc(s.id)}">Edit</button><button class="btn small ghost red" data-act="delSubj" data-s="${esc(s.id)}">Delete</button>` : ''}</div></div>`; }).join('')}
+    <div class="card" style="cursor:default;align-content:start"><div class="row"><h3>Your own subject</h3></div><span class="sm mut">Any GCSE that isn't listed: History, Geography, a language, RE, Art… Give it its papers and topics, then log papers for it like any other.</span><div class="chips"><button type="button" class="btn small pri" data-act="newSubj">Add a subject</button></div></div></div></div></section>
   ${SELF ? '<section class="section"><div class="wrap narrow" id="aiset"></div></section>' : ''}
   ${SELF ? `<section class="section"><div class="wrap"><h2>Use it on all your devices</h2><p class="mut" style="margin:8px 0 16px;max-width:70ch">Every device shows the same papers when you sign in with the same username.</p>
     <div class="days">
@@ -1082,13 +1133,11 @@ const acts = {
     saveProfile(p => { p.customTopics[sid] = [...new Set([...(p.customTopics[sid] || []), t])]; }).then(ok => { if (ok) { toast('Topic added'); render(); } }); },
   toggleHide: a => { const sid = a.dataset.s; saveProfile(p => { p.hidden = p.hidden.includes(sid) ? p.hidden.filter(x => x !== sid) : [...p.hidden, sid]; }).then(() => render()); },
   delSubj: async a => { const sid = a.dataset.s; if (!(await ask('Delete this subject?', 'Papers already logged for it stay in your list.'))) return; saveProfile(p => { p.custom = p.custom.filter(s => s.id !== sid); }).then(() => render()); },
-  addSubj: () => {
-    const name = $('#ns-name').value.trim(); if (!name) return toast('Give the subject a name');
-    const papers = $('#ns-papers').value.split('\n').map(l => l.trim()).filter(Boolean).map((l, i) => { const m = /^(.*?)[,|]\s*(\d+)\s*$/.exec(l); return { id: 'p' + (i + 1), name: (m ? m[1] : l).trim(), max: m ? +m[2] : null }; });
-    const topics = $('#ns-topics').value.split('\n').map(t => t.trim()).filter(Boolean);
-    const s = { id: 'c_' + newId(), name, board: $('#ns-board').value.trim(), code: $('#ns-code').value.trim(), tier: '', papers: papers.length ? papers : [{ id: 'p1', name: 'Paper 1', max: null }], groups: topics.length ? [{ name: 'Topics', topics }] : [] };
-    saveProfile(p => { p.custom.push(s); }).then(ok => { if (ok) { toast(name + ' added'); render(); } });
+  newSubj: async a => {
+    if (a.dataset.ctx === 'ed' && S.draft && draftHasContent(S.draft) && !(await ask('Change subject?', 'Adding a subject switches this paper to it, which clears the questions you have entered.', 'Continue'))) return;
+    subjectDialog(null, a.dataset.ctx);
   },
+  editSubj: a => { const sub = S.profile.custom.find(x => x.id === a.dataset.s); if (sub) subjectDialog(sub); },
   copyBackup: async () => {
     const data = JSON.stringify({ app: 'gcse-paper-tracker', v: 1, at: new Date().toISOString(), profile: S.profile, papers: [...S.papers.values()], focus: Object.fromEntries(S.focus) });
     try { await navigator.clipboard.writeText(data); toast('Backup copied – paste it into a note or file'); }
