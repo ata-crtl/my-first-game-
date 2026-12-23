@@ -19,6 +19,7 @@ const roman = n => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
 const sum = (a, f) => a.reduce((t, x) => t + (typeof f === 'function' ? f(x) : x[f]), 0);
 const GRADES = ['9', '8', '7', '6', '5', '4', '3', '2', '1'];
 const REASONS = SPEC.reasons;
+const SELF = !!window.TRACKER_SELFHOST; // the self-hosted edition (server/), not claude.ai
 const RCOL = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)'];
 const RDARK = [false, false, false, true, false, false]; // label ink inside the fill: near-black on yellow
 const LS_KEY = 'gcse-tracker:v1', LS_DRAFT = 'gcse-tracker:draft', LS_UI = 'gcse-tracker:ui';
@@ -408,7 +409,7 @@ function vOverview() {
   const mig = S.migrate ? `<div class="resume"><b>${plural(S.migrate, 'paper')} saved only on this device</b><button class="btn small pri" data-act="migrate">Move into my synced papers</button></div>` : '';
   if (!papers.length) {
     return `<section class="band"><div class="wrap">
-      <div class="steps"><div><b>I. Mark the paper</b>Use the official mark scheme.</div><div><b>II. Log each question</b>Marks, topic and why you lost marks – about 3 minutes.</div><div><b>III. Fix the right things</b>Weak topics, redo list and a revision plan from Claude.</div></div>
+      <div class="steps"><div><b>I. Mark the paper</b>Use the official mark scheme.</div><div><b>II. Log each question</b>Marks, topic and why you lost marks – about 3 minutes.</div><div><b>III. Fix the right things</b>${SELF && !S.sample ? 'Weak topics, mistake patterns and your redo list.' : 'Weak topics, redo list and a revision plan from Claude.'}</div></div>
       <a class="btn pri" href="#log">Log your first paper</a>${resume}${mig}
     </div></section>
     <section class="section"><div class="wrap"><div class="sechead"><h2>Your subjects</h2><p class="mut">Set target grades and add topics in <a href="#subjects">Subjects</a>.</p></div>
@@ -988,13 +989,20 @@ function vSubjects() {
       <label class="f">Papers – one per line, as name and marks<textarea id="ns-papers" placeholder="Paper 1 Listening, 50&#10;Paper 2 Speaking, 50"></textarea></label>
       <label class="f">Topics – one per line (optional)<textarea id="ns-topics" placeholder="Identity and culture&#10;Local area, holiday and travel"></textarea></label>
       <div><button class="btn pri" data-act="addSubj">Add subject</button></div></div></div></section>
-  <section class="section"><div class="wrap"><h2>Use it on all your devices</h2><p class="mut" style="margin:8px 0 16px;max-width:70ch">Every device shows the same papers, as long as you're signed in to the same Claude account.</p>
+  ${SELF ? `<section class="section"><div class="wrap"><h2>Use it on all your devices</h2><p class="mut" style="margin:8px 0 16px;max-width:70ch">Every device shows the same papers when you sign in with the same username.</p>
+    <div class="days">
+      <div><b>Android tablet or phone</b><ol class="sm" style="margin-top:8px"><li>Open this tracker's address in Chrome and sign in.</li><li>Tap ⋮, then <b>Add to home screen</b>.</li></ol></div>
+      <div><b>Linux, Windows or Mac</b><ol class="sm" style="margin-top:8px"><li>Open the address in Chrome or Edge and sign in.</li><li>⋮, then Cast, save and share, then <b>Install page as app</b>.</li></ol></div>
+      <div><b>iPhone or iPad</b><ol class="sm" style="margin-top:8px"><li>Open the address in Safari and sign in.</li><li>Tap Share, then <b>Add to Home Screen</b>.</li></ol></div>
+    </div></div></section>
+` : `  <section class="section"><div class="wrap"><h2>Use it on all your devices</h2><p class="mut" style="margin:8px 0 16px;max-width:70ch">Every device shows the same papers, as long as you're signed in to the same Claude account.</p>
     <div class="days">
       <div><b>Android tablet or phone</b><ol class="sm" style="margin-top:8px"><li>Open this page's link in Chrome, signed in to claude.ai.</li><li>Tap ⋮, then <b>Add to home screen</b>, then <b>Install</b> or <b>Add</b>.</li><li>Open it from the new home-screen icon.</li></ol><p class="xs mut" style="margin-top:6px">Samsung Internet: ≡, then Add page to, then Home screen.</p><p class="sm" style="margin-top:8px">Prefer an app from the app drawer? <a href="https://github.com/ata-crtl/my-first-game-/raw/claude/cool-wozniak-czpbi9/gcse-tracker/android/gcse-paper-tracker.apk">Download the Android app (APK)</a>. It opens this tracker in Chrome, so it syncs too.</p></div>
       <div><b>Linux, Windows or Mac</b><ol class="sm" style="margin-top:8px"><li>Open this page in the Claude desktop app.</li><li>Click <b>Install as app</b> at the top.</li><li>Ctrl+N logs a paper; Ctrl+1 to 7 switch tabs (⌘ on a Mac).</li></ol><p class="xs mut" style="margin-top:6px">No desktop app? In Chrome: ⋮, then Cast, save and share, then Create shortcut, and tick Open as window.</p></div>
       <div><b>iPhone or iPad</b><ol class="sm" style="margin-top:8px"><li>Open the link in Safari, signed in.</li><li>Tap Share, then <b>Add to Home Screen</b>.</li></ol></div>
     </div></div></section>
-  <section class="section"><div class="wrap narrow"><h2>Backup</h2><p style="margin:8px 0 14px">${S.mode === 'cloud' ? 'Your papers sync to your Claude account and are private to you.' : 'Your papers are saved in this browser only.'} Copy a backup now and then, and keep it somewhere safe. Photos stay in the tracker and aren't in the backup.</p>
+`}
+  <section class="section"><div class="wrap narrow"><h2>Backup</h2><p style="margin:8px 0 14px">${S.mode === 'cloud' ? (SELF ? 'Your papers sync to your account on this tracker and are private to you.' : 'Your papers sync to your Claude account and are private to you.') : 'Your papers are saved in this browser only.'} Copy a backup now and then, and keep it somewhere safe. Photos stay in the tracker and aren't in the backup.</p>
     <div class="chips"><button class="btn" data-act="copyBackup">Copy backup</button></div>
     <label class="f" style="margin-top:18px">Restore – paste a backup<textarea id="restore" placeholder="Paste backup text here"></textarea></label>
     <div style="margin-top:10px"><button class="btn ghost" data-act="restore">Restore papers</button></div></div></section>`;
