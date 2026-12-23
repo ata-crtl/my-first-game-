@@ -1,0 +1,12 @@
+{
+  "name": "my-first-game-tests",
+  "private": true,
+  "description": "Browser tests for the GCSE paper tracker (Playwright Test, plus the planner, generator and healer agents for Claude Code).",
+  "scripts": {
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "1.63.0"
+  }
+}
