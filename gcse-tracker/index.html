@@ -21,6 +21,8 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+button,a,label,summary{-webkit-tap-highlight-color:transparent}
+.wrap.narrow>*{max-width:720px}
 pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html{scroll-padding-top:72px;scroll-padding-bottom:96px}
 h1,h2,h3{font-family:var(--hd);line-height:1.05;margin:0}
 h1{font-size:clamp(30px,5.2vw,50px);font-weight:800;letter-spacing:-.01em}
@@ -247,7 +249,7 @@ dialog::backdrop{background:rgb(10 10 12 / .5)}
 <main id="view"><div class="loading">Loading your papers…</div></main>
 <footer class="band"><div class="wrap">
   <span id="footsync">Your papers are private to you.</span>
-  <a href="#subjects">Backup &amp; subjects</a>
+  <a href="#subjects">Subjects, devices &amp; backup</a>
 </div></footer>
 
 <dialog id="dlg"></dialog>

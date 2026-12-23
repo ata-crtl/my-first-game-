@@ -860,10 +860,13 @@ function drawChart(svg) {
 const tip = $('#tip');
 function showTip(el, e) { tip.style.whiteSpace = 'pre-line'; tip.textContent = el.dataset.tip; tip.style.opacity = 1; moveTip(e); }
 function moveTip(e) { const w = tip.offsetWidth, h = tip.offsetHeight; tip.style.left = Math.min(innerWidth - w - 8, Math.max(8, e.clientX - w / 2)) + 'px'; tip.style.top = Math.max(8, e.clientY - h - 14) + 'px'; }
-document.addEventListener('pointerover', e => { const t = e.target.closest?.('[data-tip]'); if (t) showTip(t, e); });
-document.addEventListener('pointermove', e => { if (tip.style.opacity === '1' && e.target.closest?.('[data-tip]')) moveTip(e); });
-document.addEventListener('pointerout', e => { if (e.target.closest?.('[data-tip]')) tip.style.opacity = 0; });
-addEventListener('scroll', () => tip.style.opacity = 0, { passive: true });
+let tipT;
+const hideTip = () => { clearTimeout(tipT); tip.style.opacity = 0; };
+document.addEventListener('pointerover', e => { const t = e.target.closest?.('[data-tip]'); if (!t) return; showTip(t, e); clearTimeout(tipT); if (e.pointerType === 'touch') tipT = setTimeout(hideTip, 3000); });
+document.addEventListener('pointermove', e => { if (e.pointerType !== 'touch' && tip.style.opacity === '1' && e.target.closest?.('[data-tip]')) moveTip(e); });
+document.addEventListener('pointerout', e => { if (e.pointerType !== 'touch' && e.target.closest?.('[data-tip]')) hideTip(); });
+document.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !e.target.closest?.('[data-tip]')) hideTip(); });
+addEventListener('scroll', hideTip, { passive: true });
 
 // ---------- plan ----------
 function planData() {
@@ -936,13 +939,19 @@ function vSubjects() {
       <span class="sm">${specTopics(s).length} spec topics${ex.length ? ` + ${ex.length} of your own` : ''}</span>
       <div style="display:flex;gap:8px"><input placeholder="Add a topic" data-newtopic="${esc(s.id)}" aria-label="New topic for ${esc(s.name)}"><button class="btn small ghost" data-act="addTopic" data-s="${esc(s.id)}">Add</button></div>
       <div class="chips"><button class="btn small ghost" data-act="toggleHide" data-s="${esc(s.id)}">${hid ? 'Show' : 'Hide'}</button>${s.id.startsWith('c_') ? `<button class="btn small ghost red" data-act="delSubj" data-s="${esc(s.id)}">Delete</button>` : ''}</div></div>`; }).join('')}</div></div></section>
-  <section class="section"><div class="wrap" style="max-width:720px"><h2>Add a subject</h2>
+  <section class="section"><div class="wrap narrow"><h2>Add a subject</h2>
     <div class="form" style="margin-top:14px">
       <div class="two"><label class="f">Subject name<input id="ns-name" placeholder="e.g. Spanish"></label><label class="f">Exam board<input id="ns-board" placeholder="e.g. AQA"></label><label class="f">Spec code<input id="ns-code" placeholder="e.g. 8698"></label></div>
       <label class="f">Papers – one per line, as name and marks<textarea id="ns-papers" placeholder="Paper 1 Listening, 50&#10;Paper 2 Speaking, 50"></textarea></label>
       <label class="f">Topics – one per line (optional)<textarea id="ns-topics" placeholder="Identity and culture&#10;Local area, holiday and travel"></textarea></label>
       <div><button class="btn pri" data-act="addSubj">Add subject</button></div></div></div></section>
-  <section class="section"><div class="wrap" style="max-width:720px"><h2>Backup</h2><p style="margin:8px 0 14px">${S.mode === 'cloud' ? 'Your papers sync to your Claude account and are private to you.' : 'Your papers are saved in this browser only.'} Copy a backup now and then, and keep it somewhere safe. Photos stay in the tracker and aren't in the backup.</p>
+  <section class="section"><div class="wrap"><h2>Use it on all your devices</h2><p class="mut" style="margin:8px 0 16px;max-width:70ch">Every device shows the same papers, as long as you're signed in to the same Claude account.</p>
+    <div class="days">
+      <div><b>Android tablet or phone</b><ol class="sm" style="margin-top:8px"><li>Open this page's link in Chrome, signed in to claude.ai.</li><li>Tap ⋮, then <b>Add to home screen</b>, then <b>Install</b> or <b>Add</b>.</li><li>Open it from the new home-screen icon.</li></ol><p class="xs mut" style="margin-top:6px">Samsung Internet: ≡, then Add page to, then Home screen.</p></div>
+      <div><b>Linux, Windows or Mac</b><ol class="sm" style="margin-top:8px"><li>Open this page in the Claude desktop app.</li><li>Click <b>Install as app</b> at the top.</li><li>Ctrl+N logs a paper; Ctrl+1 to 7 switch tabs (⌘ on a Mac).</li></ol><p class="xs mut" style="margin-top:6px">No desktop app? In Chrome: ⋮, then Cast, save and share, then Create shortcut, and tick Open as window.</p></div>
+      <div><b>iPhone or iPad</b><ol class="sm" style="margin-top:8px"><li>Open the link in Safari, signed in.</li><li>Tap Share, then <b>Add to Home Screen</b>.</li></ol></div>
+    </div></div></section>
+  <section class="section"><div class="wrap narrow"><h2>Backup</h2><p style="margin:8px 0 14px">${S.mode === 'cloud' ? 'Your papers sync to your Claude account and are private to you.' : 'Your papers are saved in this browser only.'} Copy a backup now and then, and keep it somewhere safe. Photos stay in the tracker and aren't in the backup.</p>
     <div class="chips"><button class="btn" data-act="copyBackup">Copy backup</button></div>
     <label class="f" style="margin-top:18px">Restore – paste a backup<textarea id="restore" placeholder="Paste backup text here"></textarea></label>
     <div style="margin-top:10px"><button class="btn ghost" data-act="restore">Restore papers</button></div></div></section>`;
@@ -1113,6 +1122,13 @@ async function setupDesktop() {
       { label: 'Go', submenu: tabs.map((t, i) => ({ label: t[0].toUpperCase() + t.slice(1), accelerator: 'CmdOrCtrl+' + (i + 1), click: go(t) })) }
     ]).catch(() => {});
     updateBadge();
+    const mac = (await desk.os?.platform?.().catch(() => '')) === 'darwin';
+    if (!mac) addEventListener('keydown', e => {
+      if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'n') { e.preventDefault(); location.hash = 'log'; }
+      else if (k >= '1' && k <= '7') { e.preventDefault(); location.hash = tabs[+k - 1]; }
+    });
     return;
   }
   const btn = $('#appBtn');
