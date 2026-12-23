@@ -343,6 +343,7 @@ function updateTabs() {
   $$('#tabs a').forEach(a => { const on = a.getAttribute('href') === '#' + cur; on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   const n = openRedo(); const r = $('#tabs a[href="#redo"]');
   r.innerHTML = 'Redo' + (n ? `<span class="ct">${n}</span>` : '');
+  updateBadge();
 }
 function render() {
   updateTabs();
@@ -1079,12 +1080,60 @@ document.addEventListener('change', e => {
   if (t.dataset.pf) { const k = t.dataset.pf, v = t.value; saveProfile(p => { p[k] = v; }).then(ok => ok && toast('Saved')); }
 });
 
+// ---------- desktop app ----------
+let desk = null, badge = null;
+function drawIcon() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const box = (x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
+  box(8, 8, 240, 240, 54); g.fillStyle = '#ffe14f'; g.fill();
+  box(62, 38, 120, 164, 12); g.fillStyle = '#ffffff'; g.fill(); g.lineWidth = 10; g.strokeStyle = '#16171b'; g.stroke();
+  g.lineCap = 'round';
+  for (const [x1, y, x2] of [[88, 80, 156], [88, 112, 156], [88, 144, 124]]) { g.beginPath(); g.moveTo(x1, y); g.lineTo(x2, y); g.stroke(); }
+  g.strokeStyle = '#cf1f2c'; g.lineWidth = 20; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(126, 172); g.lineTo(156, 202); g.lineTo(218, 122); g.stroke();
+  return c.toDataURL('image/png');
+}
+function updateBadge() {
+  if (!desk?.window) return;
+  const n = openRedo(), t = n ? String(n) : '';
+  if (t !== badge) { badge = t; desk.app?.dock?.setBadge(t).catch(() => {}); }
+}
+async function setupDesktop() {
+  const c = window.claude; if (!c?.use) return;
+  desk = await c.use('desktop').catch(() => null);
+  if (!desk) return;
+  if (desk.window) {
+    desk.app?.dock?.setIcon(drawIcon()).catch(() => {});
+    const go = h => () => { location.hash = h; };
+    const tabs = ['overview', 'papers', 'topics', 'redo', 'progress', 'plan', 'subjects'];
+    desk.Menu?.setApplicationMenu([
+      { label: 'File', submenu: [{ label: 'Log a paper', accelerator: 'CmdOrCtrl+N', click: go('log') }] },
+      { role: 'editMenu' },
+      { label: 'Go', submenu: tabs.map((t, i) => ({ label: t[0].toUpperCase() + t.slice(1), accelerator: 'CmdOrCtrl+' + (i + 1), click: go(t) })) }
+    ]).catch(() => {});
+    updateBadge();
+    return;
+  }
+  const btn = $('#appBtn');
+  const offer = state => {
+    if (state === 'opened' || state === 'cancelled') return;
+    const open = state === 'installed' && desk.install.open;
+    if (open || state === 'available') {
+      btn.hidden = false; btn.textContent = open ? 'Open desktop app' : 'Install as app';
+      btn.onclick = () => desk.install[open ? 'open' : 'request']().then(offer, () => toast("Couldn't open the installer – try again from the Claude desktop app"));
+    } else btn.hidden = true;
+  };
+  offer(await desk.install?.state().catch(() => 'unavailable'));
+}
+
 // ---------- boot ----------
 function start(data) {
   S.draft = data?.draft ?? lsGet(LS_DRAFT);
   window.claude?.hot?.snapshot?.(() => ({ draft: S.draft }));
   route();
   Store.connect();
+  setupDesktop();
 }
 const hot = window.claude?.hot;
 hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
