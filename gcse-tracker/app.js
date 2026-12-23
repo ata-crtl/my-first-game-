@@ -28,7 +28,7 @@ const ICON_MORE = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="
 // ---------- state ----------
 const S = {
   mode: 'loading', ready: false, profileReady: false,
-  papers: new Map(), plans: [], profile: normProfile(null),
+  papers: new Map(), plans: [], focus: new Map(), profile: normProfile(null),
   route: 'overview', arg: '', draft: null,
   sample: null, lim: null, assets: null, migrate: 0,
   ui: Object.assign({ topicSubj: 'all', topicSort: 'lost', redoSubj: 'all', redoDone: false, paperSubj: 'all', planIdx: 0 }, lsGet(LS_UI) || {})
@@ -179,6 +179,7 @@ const Store = {
     const d = lsGet(LS_KEY) || {};
     S.papers = new Map(Object.entries(d.papers || {}));
     S.profile = normProfile(d.profile); S.plans = d.plans || [];
+    S.focus = new Map(Object.entries(d.focus || {}));
     S.profileReady = true; S.ready = true;
     setSync('warn', text); refresh(true);
   },
@@ -188,6 +189,7 @@ const Store = {
     this.profileRef = db.doc(base + '/profile');
     this.papersCol = db.collection(base + '/lists/papers');
     this.plansCol = db.collection(base + '/lists/plans');
+    this.focusCol = db.collection(base + '/lists/focus');
     setSync('', 'Syncing…');
     const timer = setTimeout(() => { setSync('warn', S.papers.size ? 'May be out of date' : "Can't reach your papers yet"); S.ready = true; refresh(true); }, 10000);
     this.papersCol.onSnapshot(snap => {
@@ -201,6 +203,7 @@ const Store = {
       refresh();
     }, () => {});
     this.plansCol.orderBy('createdAt', 'desc').limit(12).onSnapshot(snap => { S.plans = snap.docs.map(d => Object.assign(clone(d.data()), { id: d.id })); refresh(); }, () => {});
+    this.focusCol.orderBy('date', 'desc').limit(60).onSnapshot(snap => { S.focus = new Map(snap.docs.map(d => [d.id, clone(d.data())])); refresh(); }, () => {});
   },
   checkMigrate() {
     const d = lsGet(LS_KEY);
@@ -212,7 +215,22 @@ const Store = {
     for (const p of Object.values(d.papers || {})) if (!S.papers.has(p.id)) await this.putPaper(p);
     lsSet(LS_KEY, null); S.migrate = 0; toast('Moved into your synced papers'); refresh(true);
   },
-  saveLocal() { lsSet(LS_KEY, { papers: Object.fromEntries(S.papers), profile: S.profile, plans: S.plans }); },
+  saveLocal() { lsSet(LS_KEY, { papers: Object.fromEntries(S.papers), profile: S.profile, plans: S.plans, focus: Object.fromEntries(S.focus) }); },
+  async addSession(x) {
+    const date = x.date, one = Object.assign({}, x); delete one.date;
+    const merge = () => { const d = S.focus.get(date) || { date, sessions: {} }; d.sessions = Object.assign({}, d.sessions, { [one.id]: one }); S.focus.set(date, d); };
+    if (S.mode !== 'cloud') { merge(); this.saveLocal(); return; }
+    const ref = this.focusCol.doc(date);
+    await serial('f:' + date, async () => {
+      try { await ref.update({ sessions: { [one.id]: one } }); }
+      catch (e) {
+        if (e?.code !== 'invalid_argument') throw e;
+        const snap = await ref.get(); const cur = snap.exists ? snap.data() : null;
+        await ref.set({ date, sessions: Object.assign({}, cur?.sessions, { [one.id]: one }) });
+      }
+    });
+    merge();
+  },
   async putPaper(p) {
     p.updatedAt = Date.now(); if (!p.createdAt) p.createdAt = p.updatedAt;
     S.papers.set(p.id, p);
@@ -309,7 +327,7 @@ function reasonInsight(acc, scope) {
 }
 
 // ---------- routing ----------
-const ROUTES = ['overview', 'log', 'edit', 'paper', 'papers', 'topics', 'redo', 'progress', 'plan', 'subjects'];
+const ROUTES = ['overview', 'focus', 'log', 'edit', 'paper', 'papers', 'topics', 'redo', 'progress', 'plan', 'subjects'];
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || 'overview';
   const i = h.indexOf('-');
@@ -318,12 +336,13 @@ function route() {
   S.route = base; S.arg = arg;
   if (base === 'log' && (!S.draft || S.draft.id)) setDraft(lsGet(LS_DRAFT) || newDraft());
   if (base === 'edit' && S.draft?.id !== arg) { const p = S.papers.get(arg); S.draft = p ? toDraft(p) : null; }
+  if (base !== 'focus' && document.body.classList.contains('zen')) setZen(false);
   render(); window.scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
 let pendingRender = false;
 function refresh() {
-  updateTabs();
+  updateTabs(); flushSessions();
   if (S.route === 'log' || S.route === 'edit') {
     if (S.route === 'edit' && S.draft?.id !== S.arg) { const p = S.papers.get(S.arg); if (p) setDraft(toDraft(p)); }
     if (!$('#ed')) return render();
@@ -349,9 +368,10 @@ function render() {
   updateTabs();
   const v = $('#view');
   if (!S.ready) { v.innerHTML = '<div class="loading">Loading your papers…</div>'; return; }
-  const views = { overview: vOverview, log: vEditor, edit: vEditor, paper: vPaper, papers: vPapers, topics: vTopics, redo: vRedo, progress: vProgress, plan: vPlan, subjects: vSubjects };
+  const views = { overview: vOverview, focus: vFocus, log: vEditor, edit: vEditor, paper: vPaper, papers: vPapers, topics: vTopics, redo: vRedo, progress: vProgress, plan: vPlan, subjects: vSubjects };
   v.innerHTML = views[S.route]();
   if (S.route === 'progress' || S.route === 'overview') drawCharts();
+  paintTimer();
   if ((S.route === 'log' || S.route === 'edit') && S.draft) syncAllRows();
 }
 
@@ -880,6 +900,7 @@ function planData() {
   lines.push('\nWHY MARKS ARE LOST, BY SUBJECT:');
   for (const s of subjects()) { const a = reasonTotals(s.id); if (Object.keys(a).length) lines.push(`- ${s.name}: ` + Object.entries(a).map(([k, v]) => (REASONS.find(R => R.id === k)?.short || 'unspecified') + ' ' + r1(v)).join(', ')); }
   const rd = redoItems().filter(x => !x.q.done);
+  { const fs = focusStats(); const by = Object.entries(fs.bySub).map(([k, v]) => (subj(k)?.name || 'no subject') + ' ' + Math.round(v) + ' min').join(', '); lines.push(`\nFOCUS TIME (timer) last 7 days: ${fs.weekTotal} min${by ? ' – ' + by : ''}; current streak ${fs.streak} days.`); }
   lines.push(`\nREDO LIST: ${rd.length} open questions.` + rd.slice(0, 12).map(({ p, q }) => `\n- ${subj(p.subjectId)?.name} ${shortPaper(p)} ${seriesLabel(p)} Q${q.q} (${q.topic || 'untagged'})`).join(''));
   const unt = subjects().map(s => { const t = new Set(topicStats(s.id).map(o => o.topic)); const u = specTopics(s).filter(x => !t.has(x)); return u.length && subjectSummary(s.id).n ? `- ${s.name}: ${u.length} spec topics not yet tested, e.g. ${u.slice(0, 6).join('; ')}` : ''; }).filter(Boolean);
   if (unt.length) lines.push('\nNOT YET TESTED:\n' + unt.join('\n'));
@@ -904,14 +925,14 @@ Give 3-6 priorities, 7 days, 2-5 technique tips.`;
     if (S.mode !== 'cloud') render(); else out.innerHTML = '<div class="ai">Saved – showing it now…</div>';
   } catch (e) { const m = aiErr(e); out.innerHTML = m ? `<div class="ai">${esc(m)}</div>` : ''; btn.disabled = false; }
 }
-const T = v => esc(typeof v === 'string' || typeof v === 'number' ? v : '');
+const tx = v => esc(typeof v === 'string' || typeof v === 'number' ? v : '');
 function planHtml(pl) {
   const p = pl.plan || {}; const arr = v => Array.isArray(v) ? v : [];
-  return `<div class="plan"><div><p class="sm mut">Written ${esc(new Date(pl.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</p><h2 style="margin-top:6px">${T(p.headline)}</h2><p style="margin-top:10px;max-width:70ch">${T(p.summary)}</p></div>
-    ${arr(p.priorities).length ? `<div><h3 style="margin-bottom:10px">Priorities</h3><div class="fix">${arr(p.priorities).map((x, i) => `<div class="fixrow"><span class="rk">${i + 1}</span><span class="t">${T(x?.topic)} <span class="mut sm">${T(x?.subject)}</span></span><div class="meta" style="color:var(--ink)">${T(x?.why)}</div><ul class="sm" style="grid-column:2">${arr(x?.actions).map(a => `<li>${T(a)}</li>`).join('')}</ul></div>`).join('')}</div></div>` : ''}
-    ${arr(p.week).length ? `<div><h3 style="margin-bottom:10px">This week</h3><div class="days">${arr(p.week).map(d => `<div><b>${T(d?.day)}</b><ul class="sm" style="margin-top:6px">${arr(d?.tasks).map(t => `<li><b>${T(t?.subject)}</b> ${T(t?.task)}${num(t?.mins) ? ` <span class="mut">(${num(t.mins)} min)</span>` : ''}</li>`).join('')}</ul></div>`).join('')}</div></div>` : ''}
-    ${arr(p.technique).length ? `<div><h3 style="margin-bottom:10px">Exam technique</h3><ul>${arr(p.technique).map(t => `<li>${T(t)}</li>`).join('')}</ul></div>` : ''}
-    ${arr(p.redoFirst).length ? `<div><h3 style="margin-bottom:10px">Redo these first</h3><ul>${arr(p.redoFirst).map(t => `<li>${T(t)}</li>`).join('')}</ul></div>` : ''}</div>`;
+  return `<div class="plan"><div><p class="sm mut">Written ${esc(new Date(pl.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</p><h2 style="margin-top:6px">${tx(p.headline)}</h2><p style="margin-top:10px;max-width:70ch">${tx(p.summary)}</p></div>
+    ${arr(p.priorities).length ? `<div><h3 style="margin-bottom:10px">Priorities</h3><div class="fix">${arr(p.priorities).map((x, i) => `<div class="fixrow"><span class="rk">${i + 1}</span><span class="t">${tx(x?.topic)} <span class="mut sm">${tx(x?.subject)}</span></span><div class="meta" style="color:var(--ink)">${tx(x?.why)}</div><ul class="sm" style="grid-column:2">${arr(x?.actions).map(a => `<li>${tx(a)}</li>`).join('')}</ul></div>`).join('')}</div></div>` : ''}
+    ${arr(p.week).length ? `<div><h3 style="margin-bottom:10px">This week</h3><div class="days">${arr(p.week).map(d => `<div><b>${tx(d?.day)}</b><ul class="sm" style="margin-top:6px">${arr(d?.tasks).map(t => `<li><b>${tx(t?.subject)}</b> ${tx(t?.task)}${num(t?.mins) ? ` <span class="mut">(${num(t.mins)} min)</span>` : ''}</li>`).join('')}</ul></div>`).join('')}</div></div>` : ''}
+    ${arr(p.technique).length ? `<div><h3 style="margin-bottom:10px">Exam technique</h3><ul>${arr(p.technique).map(t => `<li>${tx(t)}</li>`).join('')}</ul></div>` : ''}
+    ${arr(p.redoFirst).length ? `<div><h3 style="margin-bottom:10px">Redo these first</h3><ul>${arr(p.redoFirst).map(t => `<li>${tx(t)}</li>`).join('')}</ul></div>` : ''}</div>`;
 }
 function vPlan() {
   const pl = S.plans[S.ui.planIdx] || S.plans[0];
@@ -1034,7 +1055,7 @@ const acts = {
     saveProfile(p => { p.custom.push(s); }).then(ok => { if (ok) { toast(name + ' added'); render(); } });
   },
   copyBackup: async () => {
-    const data = JSON.stringify({ app: 'gcse-paper-tracker', v: 1, at: new Date().toISOString(), profile: S.profile, papers: [...S.papers.values()] });
+    const data = JSON.stringify({ app: 'gcse-paper-tracker', v: 1, at: new Date().toISOString(), profile: S.profile, papers: [...S.papers.values()], focus: Object.fromEntries(S.focus) });
     try { await navigator.clipboard.writeText(data); toast('Backup copied – paste it into a note or file'); }
     catch { openDlg(`<div class="dlg"><header><h2>Backup</h2><button type="button" class="x" data-act="close" aria-label="Close">×</button></header><div class="body"><p class="sm" style="margin-bottom:8px">Select all of this text and copy it.</p><textarea readonly style="min-height:240px" id="bk"></textarea></div></div>`); $('#bk').value = data; $('#bk').select(); }
   },
@@ -1064,6 +1085,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target, d = S.draft;
+  if (t.dataset.tf && t.type !== 'checkbox' && t.tagName !== 'SELECT') { T[t.dataset.tf] = t.value; tSave(); const h = $('#fhead'); if (h) h.textContent = headline(); return; }
   if (d && t.dataset.f && t.closest('.qrow')) {
     const [row, q] = rowQ(t); if (!q) return;
     if (t.type !== 'checkbox') q[t.dataset.f] = t.value;
@@ -1074,6 +1096,13 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target, d = S.draft;
+  if (t.dataset.tf) {
+    const k = t.dataset.tf; T[k] = t.type === 'checkbox' ? t.checked : t.value;
+    if (k === 'paper') { if (!T.running) setMode('paper'); }
+    if (k === 'subjectId') T.topic = '';
+    tSave(); if (k === 'paper' || k === 'subjectId') render(); else paintTimer();
+    return;
+  }
   if (t.matches('input[data-photo]')) return handlePhoto(t);
   if (d && t.dataset.f === 'redo') { const [, q] = rowQ(t); if (q) { q.redo = t.checked; q.redoTouched = true; persistDraft(); } return; }
   if (d && t.dataset.d && (t.tagName === 'SELECT' || t.type === 'checkbox')) {
@@ -1087,6 +1116,196 @@ document.addEventListener('change', e => {
   }
   if (t.dataset.target) { const sid = t.dataset.target, v = t.value; saveProfile(p => { if (v) p.targets[sid] = v; else delete p.targets[sid]; }).then(ok => ok && toast('Target saved')); return; }
   if (t.dataset.pf) { const k = t.dataset.pf, v = t.value; saveProfile(p => { p[k] = v; }).then(ok => ok && toast('Saved')); }
+});
+
+// ---------- focus timer ----------
+const LS_TIMER = 'gcse-tracker:timer';
+const T = Object.assign({ mode: 'focus', dur: { focus: 25, short: 5, long: 15 }, total: 1500, left: 1500, endsAt: 0, running: false, startedAt: 0, subjectId: '', topic: '', paper: '', cycle: 0, auto: false, sound: true, pending: [], lastPaper: '' }, lsGet(LS_TIMER) || {});
+const tSave = () => lsSet(LS_TIMER, T);
+const tLeft = () => T.running ? Math.max(0, (T.endsAt - Date.now()) / 1000) : T.left;
+const MODE_NAME = { focus: 'Focus', short: 'Short break', long: 'Long break', paper: 'Timed paper' };
+const dayKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+function fmtT(sec) { sec = Math.ceil(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return (h ? h + ':' + pad(m) : m) + ':' + pad(s); }
+function paperPick(key) { const [sid, pid] = String(key || '').split('|'); const s = subj(sid); const p = s?.papers.find(x => x.id === pid); return p ? { s, p } : null; }
+function setMode(mode) {
+  T.mode = mode;
+  const mins = mode === 'paper' ? (paperPick(T.paper)?.p.mins || 90) : T.dur[mode];
+  T.total = Math.round(mins * 60); T.left = T.total; T.running = false; T.endsAt = 0; T.startedAt = 0;
+  tSave();
+}
+let actx = null;
+function ensureAudio() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch {} }
+function chime() {
+  try { navigator.vibrate?.([180, 90, 180]); } catch {}
+  if (!T.sound || !actx) return;
+  try {
+    const t0 = actx.currentTime + 0.05;
+    for (const [f, dt] of [[659.25, 0], [783.99, 0.2], [1046.5, 0.4]]) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.22, t0 + dt + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 1.8);
+      o.connect(g).connect(actx.destination); o.start(t0 + dt); o.stop(t0 + dt + 1.9);
+    }
+  } catch {}
+}
+async function askNotify() { try { if (desk?.notification && (await desk.permissions.state('notifications')) === 'prompt') await desk.permissions.request(['notifications']); } catch {} }
+const notify = body => desk?.notification?.show({ body }).catch(() => {});
+let tickI = null;
+function tickOn() { if (!tickI) tickI = setInterval(tick, 250); }
+function tick() {
+  if (!T.running) { clearInterval(tickI); tickI = null; paintTimer(); return; }
+  if (tLeft() <= 0) return tComplete(false);
+  paintTimer();
+}
+function tStart() { if (!T.startedAt) T.startedAt = Date.now(); T.endsAt = Date.now() + tLeft() * 1000; T.running = true; tSave(); tickOn(); }
+function tPause() { T.left = tLeft(); T.running = false; tSave(); }
+function queueSession(mins, full) {
+  if (mins < 1) return;
+  const pk = T.mode === 'paper' ? paperPick(T.paper) : null;
+  T.pending.push({ id: newId(), date: today(), start: T.startedAt || Date.now(), mins: r1(mins), kind: T.mode === 'paper' ? 'paper' : 'focus', subjectId: pk ? pk.s.id : T.subjectId, topic: pk ? pk.p.name.split(':')[0] : T.topic, full });
+  tSave(); flushSessions();
+}
+let flushing = false;
+async function flushSessions() {
+  if (flushing || !S.ready || !T.pending.length) return;
+  if (S.mode === 'cloud' && !Store.focusCol) return;
+  flushing = true;
+  try { while (T.pending.length) { await Store.addSession(T.pending[0]); T.pending.shift(); tSave(); } }
+  catch {} finally { flushing = false; }
+}
+function tComplete(silent) {
+  const m = T.mode;
+  if (m === 'focus' || m === 'paper') { queueSession(T.total / 60, true); if (m === 'focus') T.cycle = (T.cycle || 0) + 1; }
+  if (m === 'paper') T.lastPaper = T.paper;
+  const msg = m === 'focus' ? 'Focus session done – take a break.' : m === 'paper' ? "Time's up – pens down!" : 'Break over – back to it.';
+  if (!silent) { chime(); notify(msg); toast(msg); }
+  const next = m === 'focus' ? (T.cycle % 4 === 0 ? 'long' : 'short') : m === 'paper' ? 'paper' : 'focus';
+  setMode(next);
+  if (T.auto && !silent && m !== 'paper') tStart();
+  if (S.route === 'focus') render(); else paintTimer();
+}
+function tEarly() { if ((T.mode === 'focus' || T.mode === 'paper') && T.startedAt) queueSession((T.total - tLeft()) / 60, false); }
+function wedge(frac) {
+  const r = 182, c = 200;
+  if (frac <= 0.0005) return '';
+  if (frac >= 0.9995) return `M${c} ${c - r}A${r} ${r} 0 1 1 ${c} ${c + r}A${r} ${r} 0 1 1 ${c} ${c - r}Z`;
+  const a = frac * 2 * Math.PI;
+  return `M${c} ${c}L${c} ${c - r}A${r} ${r} 0 ${frac > 0.5 ? 1 : 0} 1 ${(c + r * Math.sin(a)).toFixed(2)} ${(c - r * Math.cos(a)).toFixed(2)}Z`;
+}
+function headline() {
+  if (T.mode === 'paper') { const pk = paperPick(T.paper); return pk ? `${pk.s.name}: ${pk.p.name.split(':')[0]}` : 'Pick a paper to sit'; }
+  if (T.mode !== 'focus') return T.running ? 'Breathe. Stretch. Drink some water.' : 'Break time';
+  const what = T.topic || subj(T.subjectId)?.name;
+  if (T.running) return what ? 'Focusing on ' + what : 'Deep focus';
+  return T.startedAt ? 'Paused' : what ? 'Ready to focus on ' + what : 'Ready when you are';
+}
+function paintTimer() {
+  const left = tLeft(), frac = T.total ? left / T.total : 0;
+  const clock = $('#fclock');
+  if (clock) {
+    $('#fwedge').setAttribute('d', wedge(frac));
+    $('#fhand').setAttribute('transform', `rotate(${(frac * 360).toFixed(2)} 200 200)`);
+    const tt = $('#ftime'); tt.textContent = fmtT(left); tt.classList.toggle('long', left >= 3600);
+    $('#flbl').textContent = MODE_NAME[T.mode] + (T.running ? '' : T.startedAt ? ' · paused' : '');
+    clock.classList.toggle('brk', T.mode === 'short' || T.mode === 'long');
+    clock.classList.toggle('paused', !T.running && !!T.startedAt);
+    const go = $('#tgo'); if (go) go.textContent = T.running ? 'Pause' : T.startedAt ? 'Resume' : 'Start';
+    const h = $('#fhead'); if (h) h.textContent = headline();
+  }
+  const chip = $('#tchip'); const active = T.running || !!T.startedAt;
+  chip.hidden = !active || S.route === 'focus';
+  if (!chip.hidden) { chip.lastElementChild.textContent = `${MODE_NAME[T.mode]} ${fmtT(left)}`; chip.classList.toggle('on', T.running); }
+}
+function clockSvg() {
+  let ticks = '';
+  for (let i = 0; i < 60; i++) {
+    const a = i * Math.PI / 30, major = i % 5 === 0, r1 = major ? 144 : 160, r2 = 174;
+    ticks += `<line class="tk" x1="${(200 + r1 * Math.sin(a)).toFixed(1)}" y1="${(200 - r1 * Math.cos(a)).toFixed(1)}" x2="${(200 + r2 * Math.sin(a)).toFixed(1)}" y2="${(200 - r2 * Math.cos(a)).toFixed(1)}" stroke-width="${major ? 5 : 2.4}"/>`;
+  }
+  const done = (T.cycle || 0) % 4;
+  const cyc = [0, 1, 2, 3].map(i => `<circle class="cyc${i < done ? ' on' : ''}" cx="${170 + i * 20}" cy="146" r="5"/>`).join('');
+  return `<svg id="fclock" viewBox="0 0 400 400" role="img" aria-label="Focus timer clock"><circle class="face" cx="200" cy="200" r="186"/><path class="wedge" id="fwedge" d=""/>${ticks}<circle class="inner" cx="200" cy="200" r="120"/><line class="hand" id="fhand" x1="200" y1="80" x2="200" y2="22"/>${cyc}<text class="time" id="ftime" x="200" y="224" text-anchor="middle">–</text><text class="lbl" id="flbl" x="200" y="258" text-anchor="middle"></text></svg>`;
+}
+function focusStats() {
+  const days = new Map();
+  for (const [d, doc] of S.focus) days.set(d, Object.values(doc.sessions || {}));
+  for (const s of T.pending) { if (!days.has(s.date)) days.set(s.date, []); days.get(s.date).push(s); }
+  const mins = k => sum(days.get(k) || [], 'mins');
+  const week = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d); week.push({ k, d, m: Math.round(mins(k)) }); }
+  let streak = 0; const d = new Date(); if (!mins(dayKey(d))) d.setDate(d.getDate() - 1);
+  while (mins(dayKey(d)) > 0) { streak++; d.setDate(d.getDate() - 1); }
+  const bySub = {};
+  for (const w of week) for (const s of days.get(w.k) || []) bySub[s.subjectId || ''] = (bySub[s.subjectId || ''] || 0) + s.mins;
+  const t = today();
+  return { today: Math.round(mins(t)), list: (days.get(t) || []).slice().sort((a, b) => a.start - b.start), week, weekTotal: sum(week, 'm'), streak, bySub };
+}
+function vFocus() {
+  const st = focusStats();
+  const weak = weakest('all').filter(o => o.topic !== 'Untagged').slice(0, 3);
+  const idle = !T.running && !T.startedAt;
+  const s = subj(T.subjectId);
+  const modes = ['focus', 'short', 'long', 'paper'].map(m => `<button type="button" class="chip" data-act="tmode" data-m="${m}" aria-pressed="${T.mode === m}">${MODE_NAME[m]}<span class="sub">${m === 'paper' ? 'exam length' : T.dur[m] + ' min'}</span></button>`).join('');
+  const papers = subjects().flatMap(x => x.papers.filter(p => p.mins).map(p => `<option value="${esc(x.id + '|' + p.id)}" ${T.paper === x.id + '|' + p.id ? 'selected' : ''}>${esc(x.name)} – ${esc(p.name.split(':')[0])} (${p.mins} min)</option>`)).join('');
+  const lp = paperPick(T.lastPaper);
+  const maxW = Math.max(30, ...st.week.map(w => w.m));
+  const subRows = Object.entries(st.bySub).sort((a, b) => b[1] - a[1]);
+  const maxS = Math.max(1, ...subRows.map(x => x[1]));
+  return `<section class="band" id="fband"><div class="wrap focus">
+    <div class="clockwrap">${clockSvg()}</div>
+    <div class="fctl">
+      <p class="sm mut">Focus timer</p>
+      <h1 id="fhead" class="keep">${esc(headline())}</h1>
+      <div class="chips">${modes}</div>
+      ${T.mode === 'paper'
+        ? `<label class="f">Paper to sit<select id="tpaper" data-tf="paper"><option value="">Choose a paper…</option>${papers}</select></label>`
+        : `<div class="stepper" aria-label="Session length"><button type="button" data-act="tadj" data-d="-1" aria-label="Shorter" ${idle ? '' : 'disabled'}>−</button><b>${T.dur[T.mode]} min</b><button type="button" data-act="tadj" data-d="1" aria-label="Longer" ${idle ? '' : 'disabled'}>+</button></div>`}
+      ${T.mode === 'focus' ? `<div class="two"><label class="f">Subject<select id="tsubj" data-tf="subjectId"><option value="">Any subject</option>${subjects().map(x => `<option value="${esc(x.id)}" ${x.id === T.subjectId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+        <label class="f">Working on<input id="ttopic" data-tf="topic" list="tlist" value="${esc(T.topic)}" placeholder="e.g. Circle theorems" autocomplete="off"></label><datalist id="tlist">${(s ? specTopics(s) : []).map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
+        ${weak.length ? `<div class="chips"><span class="sm" style="align-self:center">Your weakest:</span>${weak.map(o => `<button type="button" class="chip" data-act="tweak" data-k="${esc(o.key)}">${dot(o.subjectId)}${esc(o.topic)}</button>`).join('')}</div>` : ''}` : ''}
+      <div class="chips keep"><button type="button" class="btn pri lg" id="tgo" data-act="ttoggle">Start</button><button type="button" class="btn" data-act="treset">Reset</button><button type="button" class="btn" data-act="tskip">Skip</button><button type="button" class="btn" data-act="tzen" id="tzen">Focus mode</button></div>
+      <div class="chips"><label class="check"><input type="checkbox" data-tf="auto" ${T.auto ? 'checked' : ''}> Start the next one automatically</label><label class="check"><input type="checkbox" data-tf="sound" ${T.sound ? 'checked' : ''}> Chime</label></div>
+      ${lp ? `<div class="resume"><b>Finished ${esc(lp.s.name)} ${esc(lp.p.name.split(':')[0])}?</b><button class="btn small pri" data-act="tlog">Mark it and log it</button><button class="link" data-act="tlogx">Not now</button></div>` : ''}
+    </div>
+  </div></section>
+  <section class="section"><div class="wrap">
+    <div class="sechead"><h2>Your focus time</h2><p class="mut">Focus sessions and timed papers, synced across your devices.</p></div>
+    <div class="stats4"><div class="stat"><b>${st.today}</b><span>minutes today</span></div><div class="stat"><b>${st.weekTotal}</b><span>minutes this week</span></div><div class="stat"><b>${st.streak}</b><span>${st.streak === 1 ? 'day' : 'days'} in a row</span></div><div class="stat"><b>${st.list.length}</b><span>sessions today</span></div></div>
+    <div class="wk" role="img" aria-label="Focus minutes per day this week: ${esc(st.week.map(w => w.d.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ' + w.m).join(', '))}">${st.week.map((w, i) => `<div class="${i === 6 ? 'today' : ''}" data-tip="${esc(w.d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) + '\n' + w.m + ' min')}"><span class="xs num">${w.m || ''}</span><i style="height:${(w.m / maxW * 100).toFixed(1)}%"></i></div>`).join('')}</div>
+    <div class="wkl">${st.week.map((w, i) => `<span${i === 6 ? ' style="color:var(--ink);font-weight:700"' : ''}>${i === 6 ? 'Today' : esc(w.d.toLocaleDateString('en-GB', { weekday: 'short' }))}</span>`).join('')}</div>
+    ${subRows.length ? `<h3 style="margin:28px 0 8px">This week by subject</h3>${subRows.map(([sid, m]) => `<div class="hbar"><span>${sid ? dot(sid) + ' ' + esc(subj(sid)?.name || 'Other') : 'No subject'}</span><div class="tr"><i style="width:${(m / maxS * 100).toFixed(1)}%;background:${sid ? subjColor(sid) : 'var(--axis)'}"></i><span class="sm num">${Math.round(m)} min</span></div></div>`).join('')}` : ''}
+    ${st.list.length ? `<h3 style="margin:28px 0 8px">Today</h3><table class="stack"><thead><tr><th>Started</th><th>Length</th><th>What</th></tr></thead><tbody>${st.list.map(x => `<tr><td class="num">${esc(new Date(x.start).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }))}</td><td class="num">${r1(x.mins)} min${x.full ? '' : ' <span class="mut xs">(stopped early)</span>'}</td><td>${x.kind === 'paper' ? '<span class="tag">Timed paper</span> ' : ''}${esc([subj(x.subjectId)?.name, x.topic].filter(Boolean).join(' · ') || 'Focus')}</td></tr>`).join('')}</tbody></table>` : `<p class="mut" style="margin-top:18px">No focus sessions yet today. Press Start when you're ready.</p>`}
+  </div></section>`;
+}
+function setZen(on) {
+  document.body.classList.toggle('zen', on);
+  const b = $('#tzen'); if (b) b.textContent = on ? 'Exit focus mode' : 'Focus mode';
+  if (on) document.documentElement.requestFullscreen?.().catch(() => {});
+  else if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('zen')) setZen(false); });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('zen')) setZen(false); });
+Object.assign(acts, {
+  tmode: a => { if (T.running || T.startedAt) { tEarly(); } setMode(a.dataset.m); render(); },
+  tadj: a => { const m = T.mode, step = m === 'short' ? 1 : 5; T.dur[m] = Math.min(m === 'focus' ? 120 : 60, Math.max(1, T.dur[m] + step * +a.dataset.d)); setMode(m); render(); },
+  ttoggle: () => {
+    if (T.mode === 'paper' && !paperPick(T.paper)) return toast('Choose the paper you are sitting first');
+    if (T.running) tPause(); else { ensureAudio(); askNotify(); if (!T.startedAt && T.mode === 'paper') T.lastPaper = ''; tStart(); }
+    paintTimer();
+  },
+  treset: () => { tEarly(); setMode(T.mode); render(); },
+  tskip: () => { if (T.mode === 'focus' || T.mode === 'paper') tEarly(); const next = T.mode === 'focus' ? 'short' : 'focus'; setMode(T.mode === 'paper' ? 'paper' : next); render(); },
+  tzen: () => setZen(!document.body.classList.contains('zen')),
+  tweak: a => { const o = topicStats('all').find(x => x.key === a.dataset.k); if (!o) return; T.subjectId = o.subjectId; T.topic = o.topic; tSave(); render(); },
+  tlogx: () => { T.lastPaper = ''; tSave(); render(); },
+  tlog: async () => {
+    const pk = paperPick(T.lastPaper); if (!pk) return;
+    const cur = S.draft && !S.draft.id ? S.draft : lsGet(LS_DRAFT);
+    if (cur && draftHasContent(cur) && !(await ask('Replace your unsaved paper?', 'You have another paper part-logged. Logging this one replaces it.', 'Replace'))) return;
+    const d = newDraft(pk.s.id); d.paperId = pk.p.id; d.cond = 'timed'; S.draft = d;
+    if (pk.p.qs) applyTemplate(pk.p); else d.questions = [newQ('1')];
+    persistDraft(); T.lastPaper = ''; tSave(); location.hash = 'log';
+  }
 });
 
 // ---------- desktop app ----------
@@ -1115,7 +1334,7 @@ async function setupDesktop() {
   if (desk.window) {
     desk.app?.dock?.setIcon(drawIcon()).catch(() => {});
     const go = h => () => { location.hash = h; };
-    const tabs = ['overview', 'papers', 'topics', 'redo', 'progress', 'plan', 'subjects'];
+    const tabs = ['overview', 'focus', 'papers', 'topics', 'redo', 'progress', 'plan', 'subjects'];
     desk.Menu?.setApplicationMenu([
       { label: 'File', submenu: [{ label: 'Log a paper', accelerator: 'CmdOrCtrl+N', click: go('log') }] },
       { role: 'editMenu' },
@@ -1127,7 +1346,7 @@ async function setupDesktop() {
       if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
       const k = e.key.toLowerCase();
       if (k === 'n') { e.preventDefault(); location.hash = 'log'; }
-      else if (k >= '1' && k <= '7') { e.preventDefault(); location.hash = tabs[+k - 1]; }
+      else if (k >= '1' && k <= '8') { e.preventDefault(); location.hash = tabs[+k - 1]; }
     });
     return;
   }
@@ -1150,6 +1369,9 @@ function start(data) {
   route();
   Store.connect();
   setupDesktop();
+  if (T.running && tLeft() <= 0) { tComplete(true); toast('Your timer finished while you were away'); }
+  if (T.running) tickOn();
+  paintTimer();
 }
 const hot = window.claude?.hot;
 hot?.ready ? hot.ready(start) : start(hot?.data ?? {});

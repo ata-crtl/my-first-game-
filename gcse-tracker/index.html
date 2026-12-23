@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GCSE paper tracker</title>
-<meta name="claude:search" content="A private GCSE past-paper tracker: log each exam paper question by question, tag the spec topic and why marks were lost, and see your weakest topics, mistake patterns, grades from boundaries and progress over time. Includes a redo list with photos and an AI revision plan. Looks like a marked exam script: white paper, yellow highlighter bands and red-pen grades. Can be installed as a desktop app. Also known as a revision tracker, mock exam log or question-level analysis (QLA) sheet.">
+<meta name="claude:search" content="A private GCSE past-paper tracker: log each exam paper question by question, tag the spec topic and why marks were lost, and see your weakest topics, mistake patterns, grades from boundaries and progress over time. Includes a redo list with photos, an AI revision plan and a focus timer drawn as an exam-hall clock with streaks and weekly focus stats. Looks like a marked exam script: white paper, yellow highlighter bands and red-pen grades. Can be installed as a desktop app. Also known as a revision tracker, mock exam log or question-level analysis (QLA) sheet.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&display=swap" rel="stylesheet">
@@ -51,7 +52,7 @@ nav.tabs a[aria-current=page]{border-bottom-color:var(--onhl)}
 nav.tabs a .ct{font:700 12px/1 system-ui;background:var(--onhl);color:var(--hl);border-radius:999px;padding:2px 6px;margin-left:4px;vertical-align:2px}
 
 /* bands */
-.band{background:var(--hl);color:var(--onhl);padding:28px 0 32px;--ink:#16171b;--mut:#3e3f44;--bg:#ffffff;--line:rgba(22,23,27,.28);--red:#bf1320;--redbg:#fff4f4;--blue:#1238a8;--bluebg:rgba(255,255,255,.62);--soft:rgba(255,255,255,.5);--focus:#1238a8}
+.band{color-scheme:light;background:var(--hl);color:var(--onhl);padding:28px 0 32px;--ink:#16171b;--mut:#3e3f44;--bg:#ffffff;--line:rgba(22,23,27,.28);--red:#bf1320;--redbg:#fff4f4;--blue:#1238a8;--bluebg:rgba(255,255,255,.62);--soft:rgba(255,255,255,.5);--focus:#1238a8}
 .band .mut{color:#3e3f44}
 .band .lede{font-size:18px;max-width:62ch;margin-top:10px}
 .section{padding-top:28px;padding-bottom:28px}
@@ -227,6 +228,52 @@ dialog::backdrop{background:rgb(10 10 12 / .5)}
   .fixrow .act{grid-row:auto;grid-column:2;justify-content:flex-start}
   .totals .btn{margin-left:0}
 }
+/* focus timer */
+.focus{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:28px 44px;align-items:center}
+.clockwrap{display:grid;place-items:center}
+#fclock{width:min(100%,470px);height:auto;display:block;filter:drop-shadow(0 12px 0 rgba(22,23,27,.13))}
+#fclock .face{fill:#fff;stroke:#16171b;stroke-width:8}
+#fclock .wedge{fill:#cf1f2c;transition:opacity .25s}
+#fclock.brk .wedge{fill:#1f4fd6}
+#fclock.paused .wedge{opacity:.4}
+#fclock .tk{stroke:#16171b;stroke-linecap:round}
+#fclock .inner{fill:#fff}
+#fclock .hand{stroke:#16171b;stroke-width:6;stroke-linecap:round}
+#fclock .time{font:800 66px/1 "Archivo",system-ui,sans-serif;fill:#16171b;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+#fclock .time.long{font-size:50px}
+#fclock .lbl{font:700 17px "Atkinson Hyperlegible",system-ui,sans-serif;fill:#555a66}
+#fclock .cyc{fill:#e2e3e8}#fclock .cyc.on{fill:#cf1f2c}
+#fclock.brk .cyc.on{fill:#1f4fd6}
+.fctl{display:grid;gap:16px;align-content:start}
+.fctl h1{font-size:clamp(28px,4.2vw,44px)}
+.stepper{display:inline-flex;align-items:center;gap:4px;border:2px solid var(--onhl);border-radius:999px;padding:3px;justify-self:start}
+.stepper button{width:44px;height:44px;border-radius:50%;border:0;background:transparent;font:800 24px/1 var(--hd);cursor:pointer;color:var(--onhl)}
+.stepper button:disabled{opacity:.3;cursor:default}
+.stepper b{min-width:80px;text-align:center;font-family:var(--hd)}
+.btn.lg{min-height:58px;padding:0 34px;font-size:20px;min-width:160px}
+.tchip{background:#fff;border-color:#16171b;font-variant-numeric:tabular-nums}
+.tchip i{width:9px;height:9px;border-radius:50%;background:#9a9ca3;display:inline-block}
+.tchip.on i{background:#cf1f2c}
+.stats4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.stat{border-top:2px solid var(--ink);padding-top:8px}
+.stat b{display:block;font:800 clamp(30px,4vw,44px)/1 var(--hd)}
+.stat span{font-size:14px;color:var(--mut)}
+.wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;height:190px;border-bottom:1px solid var(--axis);margin-top:26px}
+.wk>div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%}
+.wk i{display:block;width:min(24px,70%);background:var(--blue);border-radius:4px 4px 0 0}
+.wk .today i{background:var(--red)}
+.wkl{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;text-align:center;font-size:13px;color:var(--mut);margin-top:6px}
+.hbar{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:12px;align-items:center;margin:8px 0;font-size:15px}
+.hbar .tr{display:flex;align-items:center;gap:8px}
+.hbar .tr i{height:12px;border-radius:0 4px 4px 0;display:block;min-width:2px}
+.hbar .tr span{white-space:nowrap}
+body.zen .top,body.zen nav.tabs,body.zen footer,body.zen #view>section:not(#fband){display:none}
+body.zen #fband{min-height:100vh;display:grid;align-items:center}
+body.zen .focus{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;gap:18px}
+body.zen .fctl{justify-items:center}
+body.zen .fctl>:not(.keep){display:none}
+body.zen #fclock{width:min(72vh,90vw)}
+@media(max-width:760px){.focus{grid-template-columns:minmax(0,1fr)}.stats4{grid-template-columns:repeat(2,minmax(0,1fr))}.hbar{grid-template-columns:minmax(0,120px) minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-weight:700}.stack td:empty{display:none}}
 </style>
@@ -238,13 +285,14 @@ dialog::backdrop{background:rgb(10 10 12 / .5)}
     <a class="brand" href="#overview"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="3" y="2" width="17" height="22" rx="2" fill="#fff" stroke="#16171b" stroke-width="2"/><path d="M7 8h9M7 12h9M7 16h5" stroke="#16171b" stroke-width="2"/><path d="M14 19l3 3 7-9" fill="none" stroke="#cf1f2c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>GCSE paper tracker</a>
     <claude-header>
       <span id="sync" role="status"><i></i><span>Connecting…</span></span>
+      <a class="btn small tchip" id="tchip" href="#focus" hidden><i></i><span></span></a>
       <button type="button" class="btn small" id="appBtn" hidden>Install as app</button>
       <a class="btn pri small" href="#log">Log a paper</a>
     </claude-header>
   </div>
 </header>
 <nav class="tabs" aria-label="Sections"><div class="wrap scroll" id="tabs">
-  <a href="#overview">Overview</a><a href="#papers">Papers</a><a href="#topics">Topics</a><a href="#redo">Redo</a><a href="#progress">Progress</a><a href="#plan">Plan</a><a href="#subjects">Subjects</a>
+  <a href="#overview">Overview</a><a href="#focus">Focus</a><a href="#papers">Papers</a><a href="#topics">Topics</a><a href="#redo">Redo</a><a href="#progress">Progress</a><a href="#plan">Plan</a><a href="#subjects">Subjects</a>
 </div></nav>
 <main id="view"><div class="loading">Loading your papers…</div></main>
 <footer class="band"><div class="wrap">
