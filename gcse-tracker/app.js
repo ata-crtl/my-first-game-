@@ -15,6 +15,7 @@ const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
 const r1 = n => Math.round(n * 10) / 10;
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 const plural = (n, w, ws) => n + ' ' + (n === 1 ? w : (ws || w + 's'));
+const roman = n => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][n - 1] || String(n);
 const sum = (a, f) => a.reduce((t, x) => t + (typeof f === 'function' ? f(x) : x[f]), 0);
 const GRADES = ['9', '8', '7', '6', '5', '4', '3', '2', '1'];
 const REASONS = SPEC.reasons;
@@ -350,10 +351,17 @@ function route() {
   S.route = base; S.arg = arg;
   if (base === 'log' && (!S.draft || S.draft.id)) setDraft(lsGet(LS_DRAFT) || newDraft());
   if (base === 'edit' && S.draft?.id !== arg) { const p = S.papers.get(arg); S.draft = p ? toDraft(p) : null; }
-  if (base !== 'focus' && document.body.classList.contains('zen')) setZen(false);
-  render(); window.scrollTo(0, 0);
+  const go = () => { if (base !== 'focus' && document.body.classList.contains('zen')) setZen(false); render(); window.scrollTo(0, 0); };
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!booted || !S.ready || still) go();
+  else if (document.startViewTransition) { const vt = document.startViewTransition(go); for (const p of [vt.ready, vt.finished, vt.updateCallbackDone]) p?.catch(() => {}); }
+  else { go(); $('#view').animate?.([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.2,.75,.2,1)' }); }
+  booted = true;
 }
+let booted = false;
 addEventListener('hashchange', route);
+addEventListener('resize', () => updateTabs());
+document.fonts?.ready.then(() => updateTabs());
 let pendingRender = false;
 function refresh() {
   updateTabs(); flushSessions();
@@ -376,6 +384,8 @@ function updateTabs() {
   $$('#tabs a').forEach(a => { const on = a.getAttribute('href') === '#' + cur; on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   const n = openRedo(); const r = $('#tabs a[href="#redo"]');
   r.innerHTML = 'Redo' + (n ? `<span class="ct">${n}</span>` : '');
+  const mark = $('#tabmark'), act = $('#tabs a[aria-current=page]');
+  if (mark) { mark.style.opacity = act ? 1 : 0; if (act) { mark.style.left = act.offsetLeft + 12 + 'px'; mark.style.width = Math.max(0, act.offsetWidth - 24) + 'px'; } }
   updateBadge();
 }
 function render() {
@@ -385,9 +395,6 @@ function render() {
   const views = { overview: vOverview, focus: vFocus, log: vEditor, edit: vEditor, paper: vPaper, papers: vPapers, topics: vTopics, redo: vRedo, progress: vProgress, plan: vPlan, subjects: vSubjects };
   v.innerHTML = views[S.route]();
   if (S.route === 'progress' || S.route === 'overview') drawCharts();
-  const night = S.route === 'focus';
-  document.body.classList.toggle('night', night);
-  night ? Scene.start() : Scene.halt();
   paintTimer();
   if ((S.route === 'log' || S.route === 'edit') && S.draft) syncAllRows();
 }
@@ -403,7 +410,7 @@ function vOverview() {
     return `<section class="band"><div class="wrap">
       <h1>Log a paper. See exactly what to fix.</h1>
       <p class="lede">Mark a past paper, then enter each question's marks, the topic it tests and why you dropped marks. The tracker ranks your weakest topics, spots mistake patterns and builds your redo list.</p>
-      <div class="steps"><div><b>1. Mark the paper</b>Use the official mark scheme.</div><div><b>2. Log each question</b>Marks, topic and why you lost marks – about 3 minutes.</div><div><b>3. Fix the right things</b>Weak topics, redo list and a revision plan from Claude.</div></div>
+      <div class="steps"><div><b>I. Mark the paper</b>Use the official mark scheme.</div><div><b>II. Log each question</b>Marks, topic and why you lost marks – about 3 minutes.</div><div><b>III. Fix the right things</b>Weak topics, redo list and a revision plan from Claude.</div></div>
       <a class="btn pri" href="#log">Log your first paper</a>${resume}${mig}
     </div></section>
     <section class="section"><div class="wrap"><div class="sechead"><h2>Your subjects</h2><p class="mut">Set target grades and add topics in <a href="#subjects">Subjects</a>.</p></div>
@@ -440,13 +447,13 @@ function vOverview() {
         <div class="fig"><b>${dte != null && dte >= 0 ? dte : '–'}</b><span>${dte != null && dte >= 0 ? 'days to first exam' : '<a href="#plan">set exam date</a>'}</span></div>
       </div></div>${resume}${mig}
   </div></section>
-  ${list.length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Fix these first</h2><p class="mut">Ranked by marks lost across every paper. Teal is marks scored, coral is marks lost.</p><a class="link" href="#topics">All topics</a></div>
+  ${list.length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Fix these first</h2><p class="mut">Ranked by marks lost across every paper. Green is marks scored, oxblood is marks lost.</p><a class="link" href="#topics">All topics</a></div>
     <div class="fix">${list.map((o, i) => fixRow(o, i)).join('')}</div></div></section>` : ''}
   ${Object.keys(acc).length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Why you lose marks</h2></div><p class="insight">${esc(reasonInsight(acc, ''))}</p>${tallBar(acc)}</div></section>` : ''}
   <section class="section"><div class="wrap"><div class="sechead"><h2>Subjects</h2><p class="mut">Latest grade stamped as a wax seal where you've added grade boundaries.</p></div><div class="cards">${cards}</div></div></section>`;
 }
 function fixRow(o, i) {
-  return `<div class="fixrow"><span class="rk">${i + 1}</span><span class="t">${esc(o.topic)}</span>
+  return `<div class="fixrow"><span class="rk">${roman(i + 1)}</span><span class="t">${esc(o.topic)}</span>
     ${segBar(o.got, o.max)}
     <div class="meta"><span>${dot(o.subjectId)} ${esc(subj(o.subjectId)?.name || '')}</span><span><b class="num">${r1(o.got)}/${r1(o.max)}</b> (${o.pct}%)</span><span class="down">−${r1(o.lost)} marks</span><span>${plural(o.n, 'question')}</span>${o.mainReason ? `<span>mostly ${esc(o.mainReason.label.toLowerCase())}</span>` : ''}${o.trend != null ? `<span class="${o.trend >= 0 ? 'up' : 'down'}">${o.trend >= 0 ? '+' : ''}${o.trend} pts recently</span>` : ''}</div>
     <div class="act">${S.sample ? `<button class="btn small ghost" data-act="practise" data-k="${esc(o.key)}">Practise</button>` : ''}</div></div>`;
@@ -492,7 +499,7 @@ function vEditor() {
     ? `<label class="f">Exam series year<select data-d="year"><option value="">Choose…</option>${yearOpts().map(y => `<option ${d.year === y ? 'selected' : ''}>${y}</option>`).join('')}<option value="specimen" ${d.year === 'specimen' ? 'selected' : ''}>Specimen paper</option></select></label>
        <label class="f">Month<select data-d="month">${['June', 'November'].map(m => `<option ${d.month === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>`
     : `<label class="f">${d.kind === 'mock' ? 'Mock name' : 'Where is it from?'}<input data-d="label" value="${esc(d.label)}" placeholder="${d.kind === 'mock' ? 'e.g. December mocks' : 'e.g. Save My Exams set 3'}"></label>`;
-  return `<section class="band"><div class="wrap"><h1>${d.id ? 'Edit paper' : 'Log a paper'}</h1><p class="lede">${d.id ? esc(subj(d.subjectId)?.name || '') + ' · ' + esc(paperName(d)) + ' · ' + esc(seriesLabel(d)) : "Pick the paper, then enter each question's marks. When you drop marks, tag why. Everything saves to your tracker when you press Save."}</p></div></section>
+  return `<section class="band"><div class="wrap"><h1>${d.id ? 'Edit paper' : 'Log a paper'}</h1><p class="lede${d.id ? ' nodrop' : ''}">${d.id ? esc(subj(d.subjectId)?.name || '') + ' · ' + esc(paperName(d)) + ' · ' + esc(seriesLabel(d)) : "Pick the paper, then enter each question's marks. When you drop marks, tag why. Everything saves to your tracker when you press Save."}</p></div></section>
   <div class="wrap section form" id="ed">
     <div><h3 style="margin-bottom:10px">Subject</h3><div class="chips">${sc}</div></div>
     ${s ? `<div><h3 style="margin-bottom:10px">Paper</h3><div class="chips">${pc}</div></div>` : ''}
@@ -946,7 +953,7 @@ const tx = v => esc(typeof v === 'string' || typeof v === 'number' ? v : '');
 function planHtml(pl) {
   const p = pl.plan || {}; const arr = v => Array.isArray(v) ? v : [];
   return `<div class="plan"><div><p class="sm mut">Written ${esc(new Date(pl.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</p><h2 style="margin-top:6px">${tx(p.headline)}</h2><p style="margin-top:10px;max-width:70ch">${tx(p.summary)}</p></div>
-    ${arr(p.priorities).length ? `<div><h3 style="margin-bottom:10px">Priorities</h3><div class="fix">${arr(p.priorities).map((x, i) => `<div class="fixrow"><span class="rk">${i + 1}</span><span class="t">${tx(x?.topic)} <span class="mut sm">${tx(x?.subject)}</span></span><div class="meta" style="color:var(--ink)">${tx(x?.why)}</div><ul class="sm" style="grid-column:2">${arr(x?.actions).map(a => `<li>${tx(a)}</li>`).join('')}</ul></div>`).join('')}</div></div>` : ''}
+    ${arr(p.priorities).length ? `<div><h3 style="margin-bottom:10px">Priorities</h3><div class="fix">${arr(p.priorities).map((x, i) => `<div class="fixrow"><span class="rk">${roman(i + 1)}</span><span class="t">${tx(x?.topic)} <span class="mut sm">${tx(x?.subject)}</span></span><div class="meta" style="color:var(--ink)">${tx(x?.why)}</div><ul class="sm" style="grid-column:2">${arr(x?.actions).map(a => `<li>${tx(a)}</li>`).join('')}</ul></div>`).join('')}</div></div>` : ''}
     ${arr(p.week).length ? `<div><h3 style="margin-bottom:10px">This week</h3><div class="days">${arr(p.week).map(d => `<div><b>${tx(d?.day)}</b><ul class="sm" style="margin-top:6px">${arr(d?.tasks).map(t => `<li><b>${tx(t?.subject)}</b> ${tx(t?.task)}${num(t?.mins) ? ` <span class="mut">(${num(t.mins)} min)</span>` : ''}</li>`).join('')}</ul></div>`).join('')}</div></div>` : ''}
     ${arr(p.technique).length ? `<div><h3 style="margin-bottom:10px">Exam technique</h3><ul>${arr(p.technique).map(t => `<li>${tx(t)}</li>`).join('')}</ul></div>` : ''}
     ${arr(p.redoFirst).length ? `<div><h3 style="margin-bottom:10px">Redo these first</h3><ul>${arr(p.redoFirst).map(t => `<li>${tx(t)}</li>`).join('')}</ul></div>` : ''}</div>`;
@@ -1195,7 +1202,7 @@ function tComplete(silent) {
   if (m === 'focus' || m === 'paper') { queueSession(T.total / 60, true); if (m === 'focus') T.cycle = (T.cycle || 0) + 1; }
   if (m === 'paper') T.lastPaper = T.paper;
   const msg = m === 'focus' ? 'Focus session done – take a break.' : m === 'paper' ? "Time's up – pens down!" : 'Break over – back to it.';
-  if (!silent) { chime(); notify(msg); toast(msg); Scene.celebrate(); }
+  if (!silent) { chime(); notify(msg); toast(msg); celebrate(); }
   const next = m === 'focus' ? (T.cycle % 4 === 0 ? 'long' : 'short') : m === 'paper' ? 'paper' : 'focus';
   setMode(next);
   if (T.auto && !silent && m !== 'paper') tStart();
@@ -1213,39 +1220,28 @@ function paintTimer() {
   const left = tLeft(), frac = T.total ? left / T.total : 0;
   const clock = $('#fclock');
   if (clock) {
-    const brk = T.mode === 'short' || T.mode === 'long', a = frac * 2 * Math.PI, dot = $('#fdot');
-    $('#farc').style.strokeDasharray = `${(frac * 1000).toFixed(1)} 1000`;
-    dot.setAttribute('cx', (200 + 146 * Math.sin(a)).toFixed(2)); dot.setAttribute('cy', (200 - 146 * Math.cos(a)).toFixed(2)); dot.style.opacity = frac > .002 ? 1 : 0;
+    const brk = T.mode === 'short' || T.mode === 'long', sd = sectorD(frac);
+    $('#fsec1').setAttribute('d', sd); $('#fsec2').setAttribute('d', sd);
+    $('#fhandg').setAttribute('transform', `rotate(${(frac * 360).toFixed(2)} ${WX} ${WY})`);
+    $('#fsub').setAttribute('transform', `rotate(${(Math.ceil(left) % 60) * 6} ${WX} ${SUBY})`);
     const tt = $('#ftime'); tt.textContent = fmtT(left); tt.classList.toggle('long', left >= 3600);
     $('#flbl').textContent = T.running && brk ? (Date.now() % 8000 < 4000 ? 'Breathe in' : 'Breathe out') : MODE_NAME[T.mode] + (T.running ? '' : T.startedAt ? ' · paused' : '');
     clock.classList.toggle('brk', brk); clock.classList.toggle('run', T.running);
+    clock.classList.toggle('paused', !T.running && !!T.startedAt); clock.classList.toggle('idle', !T.running && !T.startedAt);
     $('#fband')?.classList.toggle('brk', brk);
-    clock.classList.toggle('paused', !T.running && !!T.startedAt);
+    const st = $('#sandT'), sb = $('#sandB'), ss = $('#sandS');
+    if (st) {
+      const ht = 46 * frac, hb = 50 * (1 - frac);
+      st.setAttribute('y', (64 - ht).toFixed(1)); st.setAttribute('height', ht.toFixed(1));
+      sb.setAttribute('y', (120 - hb).toFixed(1)); sb.setAttribute('height', hb.toFixed(1));
+      ss.setAttribute('y2', (120 - hb).toFixed(1)); ss.setAttribute('opacity', T.running && frac > .002 ? 1 : 0);
+    }
     const go = $('#tgo'); if (go) go.textContent = T.running ? 'Pause' : T.startedAt ? 'Resume' : 'Start';
     const h = $('#fhead'); if (h) h.textContent = headline();
   }
   const chip = $('#tchip'); const active = T.running || !!T.startedAt;
   chip.hidden = !active || S.route === 'focus';
   if (!chip.hidden) { chip.lastElementChild.textContent = `${MODE_NAME[T.mode]} ${fmtT(left)}`; chip.classList.toggle('on', T.running); }
-}
-function clockSvg() {
-  let ticks = '';
-  for (let i = 0; i < 60; i++) {
-    const a = i * Math.PI / 30, major = i % 5 === 0, r1 = major ? 163 : 170, r2 = 178;
-    ticks += `<line class="tk${major ? ' mj' : ''}" x1="${(200 + r1 * Math.sin(a)).toFixed(1)}" y1="${(200 - r1 * Math.cos(a)).toFixed(1)}" x2="${(200 + r2 * Math.sin(a)).toFixed(1)}" y2="${(200 - r2 * Math.cos(a)).toFixed(1)}"/>`;
-  }
-  const done = (T.cycle || 0) % 4;
-  const cyc = [0, 1, 2, 3].map(i => `<circle class="cyc${i < done ? ' on' : ''}" cx="${170 + i * 20}" cy="140" r="4.5"/>`).join('');
-  return `<svg id="fclock" viewBox="0 0 400 400" role="img" aria-label="Focus timer"><defs>
-    <radialGradient id="fface" cx="50%" cy="34%" r="72%"><stop offset="0" stop-color="#1c2944" stop-opacity=".92"/><stop offset="1" stop-color="#070d1b" stop-opacity=".9"/></radialGradient>
-    <radialGradient id="hf"><stop offset=".62" stop-color="#ff9a85" stop-opacity=".22"/><stop offset="1" stop-color="#ff9a85" stop-opacity="0"/></radialGradient>
-    <radialGradient id="hb"><stop offset=".62" stop-color="#79e2d2" stop-opacity=".24"/><stop offset="1" stop-color="#79e2d2" stop-opacity="0"/></radialGradient></defs>
-    <circle class="halo" cx="200" cy="200" r="214" style="animation-delay:${-(Date.now() % 8000) / 1000}s"/>
-    <circle class="face" cx="200" cy="200" r="190" fill="url(#fface)"/>${ticks}
-    <circle class="track" cx="200" cy="200" r="146"/>
-    <circle class="arc" id="farc" cx="200" cy="200" r="146" pathLength="1000" transform="rotate(-90 200 200)"/>
-    <circle class="dot" id="fdot" cx="200" cy="54" r="7"/>${cyc}
-    <text class="time" id="ftime" x="200" y="226" text-anchor="middle">–</text><text class="lbl" id="flbl" x="200" y="262" text-anchor="middle"></text></svg>`;
 }
 function focusStats() {
   const days = new Map();
@@ -1272,8 +1268,8 @@ function vFocus() {
   const maxW = Math.max(30, ...st.week.map(w => w.m));
   const subRows = Object.entries(st.bySub).sort((a, b) => b[1] - a[1]);
   const maxS = Math.max(1, ...subRows.map(x => x[1]));
-  return `<section class="scene" id="fband"><div class="wrap focus">
-    <div class="clockwrap">${clockSvg()}</div>
+  return `<section class="study" id="fband">${curtainSvg('l')}${curtainSvg('r')}<div class="wrap focus">
+    <div class="clockwrap">${windowSvg()}${watchSvg()}</div>
     <div class="fctl">
       <p class="sm mut">Focus timer</p>
       <h1 id="fhead" class="keep">${esc(headline())}</h1>
@@ -1288,7 +1284,7 @@ function vFocus() {
       <div class="chips"><label class="check"><input type="checkbox" data-tf="auto" ${T.auto ? 'checked' : ''}> Start the next one automatically</label><label class="check"><input type="checkbox" data-tf="sound" ${T.sound ? 'checked' : ''}> Chime</label></div>
       ${lp ? `<div class="resume"><b>Finished ${esc(lp.s.name)} ${esc(lp.p.name.split(':')[0])}?</b><button class="btn small pri" data-act="tlog">Mark it and log it</button><button class="link" data-act="tlogx">Not now</button></div>` : ''}
     </div>
-  </div></section>
+  </div>${deskHtml()}</section>
   <section class="section"><div class="wrap">
     <div class="sechead"><h2>Your focus time</h2><p class="mut">Focus sessions and timed papers, synced across your devices.</p></div>
     <div class="stats4"><div class="stat"><b>${st.today}</b><span>minutes today</span></div><div class="stat"><b>${st.weekTotal}</b><span>minutes this week</span></div><div class="stat"><b>${st.streak}</b><span>${st.streak === 1 ? 'day' : 'days'} in a row</span></div><div class="stat"><b>${st.list.length}</b><span>sessions today</span></div></div>
@@ -1329,125 +1325,127 @@ Object.assign(acts, {
   }
 });
 
-// ---------- focus scene: a night sea with stars, moonbeams, fish and a jellyfish ----------
-const Scene = (() => {
-  const COLS = ['#ff9a85', '#e9f0ff', '#79e2d2', '#ffd2b0'];
-  const R = (a, b) => a + Math.random() * (b - a);
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
-  const ptr = { x: -1e4, y: -1e4 };
-  let cv = null, g = null, W = 0, H = 0, K = 1, raf = 0, last = 0, t = 0, speed = 1, nextShoot = R(3, 7);
-  let stars = [], fish = [], jellies = [], bubbles = [], shoots = [];
-  addEventListener('pointermove', e => { ptr.x = e.clientX; ptr.y = e.clientY; }, { passive: true });
-  addEventListener('pointerdown', e => { ptr.x = e.clientX; ptr.y = e.clientY; }, { passive: true });
-  addEventListener('resize', () => { if (cv && document.body.classList.contains('night')) { size(); if (!raf) draw(0); } });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) halt(); else if (document.body.classList.contains('night')) start(); });
-  function spawnFish(anywhere) {
-    const z = R(.3, 1), dir = Math.random() < .5 ? 1 : -1;
-    return { x: anywhere ? R(0, W) : dir > 0 ? -100 : W + 100, y: R(H * .24, H * .95), z, dir, face: dir, v: 9 + 24 * z, s: 14 + 30 * z, ph: R(0, 6.3), col: COLS[Math.floor(Math.random() * COLS.length)], dart: 0, bub: R(2, 8) };
+// ---------- focus timer art: a pocket watch in a Victorian study ----------
+const WX = 210, WY = 270, SUBY = WY + 64, APY = WY - 64;
+const sectorD = frac => {
+  const r = 146;
+  if (frac <= 0.0005) return '';
+  if (frac >= 0.9995) return `M${WX} ${WY - r}A${r} ${r} 0 1 1 ${WX} ${WY + r}A${r} ${r} 0 1 1 ${WX} ${WY - r}Z`;
+  const a = frac * 2 * Math.PI;
+  return `M${WX} ${WY}L${WX} ${WY - r}A${r} ${r} 0 ${frac > .5 ? 1 : 0} 1 ${(WX + r * Math.sin(a)).toFixed(2)} ${(WY - r * Math.cos(a)).toFixed(2)}Z`;
+};
+function gearD(cx, cy, n, ro, ri) {
+  let d = ''; const st = 2 * Math.PI / n;
+  for (let k = 0; k < n; k++) {
+    const a = k * st;
+    [[ri, a - st * .5], [ro, a - st * .22], [ro, a + st * .22], [ri, a + st * .5]].forEach(([r, t], j) => { d += (k || j ? 'L' : 'M') + (cx + r * Math.sin(t)).toFixed(1) + ' ' + (cy - r * Math.cos(t)).toFixed(1); });
   }
-  function spawnJelly(anywhere) { return { x: R(W * .08, W * .92), y: anywhere ? R(H * .3, H) : H + 80, z: R(.45, .9), s: R(18, 30), ph: R(0, 6.3) }; }
-  function size() {
-    W = innerWidth; H = innerHeight; K = Math.min(1.35, Math.max(.75, W / 1100));
-    const d = Math.min(1.5, devicePixelRatio || 1);
-    cv.width = Math.round(W * d); cv.height = Math.round(H * d); g.setTransform(d, 0, 0, d, 0, 0);
-    stars = Array.from({ length: Math.min(240, Math.round(W * H / 6500)) }, () => ({ x: R(0, W), y: H * Math.pow(Math.random(), 1.5), r: R(.35, 1.55), z: R(.25, 1), tw: R(0, 6.3), sp: R(.5, 1.7) }));
-    const nf = W < 640 ? 4 : 7;
-    fish = fish.slice(0, nf); while (fish.length < nf) fish.push(spawnFish(true));
-    jellies = jellies.slice(0, W < 640 ? 1 : 2); while (jellies.length < (W < 640 ? 1 : 2)) jellies.push(spawnJelly(true));
-  }
-  function shoot() { const sp = R(420, 680), a = R(2.55, 2.85), life = R(.7, 1.15); shoots.push({ x: R(W * .35, W * 1.05), y: R(0, H * .32), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life, max: life }); }
-  function drawFish(f) {
-    const s = f.s * K, w = Math.sin(f.ph * 2.2) * (.28 + f.dart * .35);
-    g.save(); g.translate(f.x, f.y + Math.sin(f.ph * .7) * 5); g.scale(f.face, 1);
-    g.globalAlpha = .2 + .7 * f.z; g.shadowColor = f.col; g.shadowBlur = 18 * f.z; g.fillStyle = f.col;
-    g.save(); g.translate(-s * .55, 0); g.rotate(w);
-    g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(-s * .35, -s * .12, -s * .64, -s * .44); g.quadraticCurveTo(-s * .47, 0, -s * .64, s * .44); g.quadraticCurveTo(-s * .35, s * .12, 0, 0); g.fill();
-    g.restore();
-    g.beginPath(); g.moveTo(s * .82, 0); g.bezierCurveTo(s * .55, -s * .4, -s * .3, -s * .36, -s * .6, 0); g.bezierCurveTo(-s * .3, s * .36, s * .55, s * .4, s * .82, 0); g.fill();
-    g.beginPath(); g.moveTo(s * .16, -s * .3); g.quadraticCurveTo(-s * .04, -s * .64, -s * .26, -s * .3); g.fill();
-    g.beginPath(); g.moveTo(s * .22, s * .22); g.quadraticCurveTo(s * .06, s * (.5 + w * .25), -s * .08, s * .24); g.fill();
-    g.shadowBlur = 0;
-    g.fillStyle = 'rgba(255,255,255,.38)'; g.beginPath(); g.ellipse(s * .2, -s * .11, s * .32, s * .07, -.08, 0, 6.283); g.fill();
-    g.fillStyle = '#071018'; g.beginPath(); g.arc(s * .56, -s * .07, Math.max(1.1, s * .05), 0, 6.283); g.fill();
-    g.restore();
-  }
-  function drawJelly(j) {
-    const p = .5 + .5 * Math.sin(j.ph), s = j.s * K;
-    g.save(); g.translate(j.x, j.y); g.globalAlpha = .6 * j.z;
-    const gr = g.createRadialGradient(0, -s * .25, s * .1, 0, 0, s);
-    gr.addColorStop(0, 'rgba(226,232,255,.6)'); gr.addColorStop(1, 'rgba(165,185,255,.06)');
-    g.shadowColor = '#b9c6ff'; g.shadowBlur = 22; g.fillStyle = gr;
-    g.beginPath(); g.ellipse(0, 0, s * (.82 + .16 * p), s * (.62 - .14 * p), 0, Math.PI, 0); g.closePath(); g.fill();
-    g.shadowBlur = 0; g.strokeStyle = 'rgba(205,218,255,.38)'; g.lineWidth = 1.1;
-    for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(i * s * .26, 0); for (let k = 1; k <= 7; k++) g.lineTo(i * s * .26 + Math.sin(j.ph * 1.2 + k * .8 + i) * s * .12, k * s * .3); g.stroke(); }
-    g.restore();
-  }
-  function draw(dt) {
-    g.clearRect(0, 0, W, H);
-    g.save(); g.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 3; i++) {
-      const x = W * (.16 + i * .24) + Math.sin(t * .12 + i * 2.1) * 50;
-      const gr = g.createLinearGradient(x, 0, x + 200, H);
-      gr.addColorStop(0, 'rgba(150,195,255,.075)'); gr.addColorStop(1, 'rgba(150,195,255,0)');
-      g.fillStyle = gr; g.beginPath(); g.moveTo(x - 40, 0); g.lineTo(x + 70, 0); g.lineTo(x + 300 + i * 40, H); g.lineTo(x + 90, H); g.closePath(); g.fill();
-    }
-    for (const s of stars) {
-      s.x -= dt * 3 * s.z; if (s.x < -3) s.x = W + 3;
-      const a = (.28 + .72 * (.5 + .5 * Math.sin(s.tw + t * s.sp * 2))) * (.35 + .65 * s.z), deep = s.y / H;
-      const c = `${Math.round(238 - 118 * deep)},${Math.round(243 - 8 * deep)},255`;
-      g.fillStyle = `rgba(${c},${a.toFixed(3)})`; g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.283); g.fill();
-      if (s.r > 1.25 && a > .55) { const l = s.r * 4; g.strokeStyle = `rgba(${c},${(a * .45).toFixed(3)})`; g.lineWidth = .8; g.beginPath(); g.moveTo(s.x - l, s.y); g.lineTo(s.x + l, s.y); g.moveTo(s.x, s.y - l); g.lineTo(s.x, s.y + l); g.stroke(); }
-    }
-    if ((nextShoot -= dt) <= 0) { shoot(); nextShoot = R(8, 20); }
-    shoots = shoots.filter(m => (m.life -= dt) > 0);
-    for (const m of shoots) {
-      m.x += m.vx * dt; m.y += m.vy * dt;
-      const k = m.life / m.max, tx = m.x - m.vx * .2, ty = m.y - m.vy * .2, gr = g.createLinearGradient(m.x, m.y, tx, ty);
-      gr.addColorStop(0, `rgba(255,255,255,${k.toFixed(3)})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.strokeStyle = gr; g.lineWidth = 1.8; g.lineCap = 'round'; g.beginPath(); g.moveTo(m.x, m.y); g.lineTo(tx, ty); g.stroke();
-    }
-    g.restore();
-    for (const j of jellies) {
-      j.ph += dt * 1.6; j.y -= dt * (5 + 9 * (.5 + .5 * Math.sin(j.ph))); j.x += Math.sin(j.ph * .3) * dt * 6;
-      if (j.y < -j.s * 4) Object.assign(j, spawnJelly(false));
-      drawJelly(j);
-    }
-    fish.sort((a, b) => a.z - b.z);
-    for (let i = 0; i < fish.length; i++) {
-      const f = fish[i], dx = f.x - ptr.x, dy = f.y - ptr.y;
-      if (dx * dx + dy * dy < 160 * 160) { f.dart = 1; if (dx) f.dir = Math.sign(dx); f.y += Math.sign(dy || 1) * 30 * Math.min(.05, dt + .016); }
-      f.dart = Math.max(0, f.dart - Math.min(.05, dt + .016) * .9);
-      f.face += (f.dir - f.face) * Math.min(1, (dt + .016) * 7);
-      f.x += f.dir * f.v * K * (1 + f.dart * 3.5) * dt; f.ph += dt * (2.4 + f.dart * 7);
-      if ((f.bub -= dt) <= 0 && bubbles.length < 40) { f.bub = R(3, 9); bubbles.push({ x: f.x + f.dir * f.s * K * .8, y: f.y, r: R(1.2, 3), v: R(14, 26), ph: R(0, 6), life: 4, max: 4 }); }
-      if (f.x < -140 || f.x > W + 140) fish[i] = spawnFish(false);
-      drawFish(fish[i]);
-    }
-    bubbles = bubbles.filter(b => (b.life -= dt) > 0 && b.y > -10);
-    g.lineWidth = 1;
-    for (const b of bubbles) { b.y -= b.v * dt; b.x += Math.sin((b.life + b.ph) * 3) * .25; g.strokeStyle = `rgba(205,240,255,${(.55 * b.life / b.max).toFixed(3)})`; g.beginPath(); g.arc(b.x, b.y, b.r, 0, 6.283); g.stroke(); }
-  }
-  function frame(now) {
-    raf = requestAnimationFrame(frame);
-    const dt = Math.min(.05, (now - (last || now)) / 1000); last = now;
-    const target = T.running ? (T.mode === 'short' || T.mode === 'long' ? 1.4 : .8) : T.startedAt ? .25 : 1;
-    speed += (target - speed) * Math.min(1, dt * 1.5);
-    t += dt * speed;
-    draw(dt * speed);
-  }
-  function start() {
-    if (!cv) { cv = $('#sky'); if (!cv) return; g = cv.getContext('2d'); }
-    if (W !== innerWidth || H !== innerHeight) size();
-    if (still.matches) { draw(0); return; }
-    if (!raf) { last = 0; raf = requestAnimationFrame(frame); }
-  }
-  function halt() { cancelAnimationFrame(raf); raf = 0; }
-  function celebrate() {
-    for (let i = 0; i < 3; i++) setTimeout(shoot, i * 350);
-    for (const f of fish) { f.dart = 1; for (let k = 0; k < 4; k++) bubbles.push({ x: f.x, y: f.y, r: R(1.5, 3.5), v: R(22, 40), ph: R(0, 6), life: 3, max: 3 }); }
-  }
-  return { start, halt, celebrate };
-})();
+  return d + 'Z';
+}
+const plaque = (x0, x1, y0, y1, n) => `M${x0 + n} ${y0}H${x1 - n}Q${x1 - n} ${y0 + n} ${x1} ${y0 + n}V${y1 - n}Q${x1 - n} ${y1 - n} ${x1 - n} ${y1}H${x0 + n}Q${x0 + n} ${y1 - n} ${x0} ${y1 - n}V${y0 + n}Q${x0 + n} ${y0 + n} ${x0 + n} ${y0}Z`;
+function watchSvg() {
+  const C = WX, Y = WY, P = (r, a, cy = Y) => [(C + r * Math.sin(a)).toFixed(1), (cy - r * Math.cos(a)).toFixed(1)];
+  let beads = '', ticks = '', nums = '', sub = '';
+  for (let i = 0; i < 80; i++) { const [x, y] = P(172, i * Math.PI / 40); beads += `<circle cx="${x}" cy="${y}" r="2.1"/>`; }
+  for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, mj = i % 5 === 0, [x1, y1] = P(mj ? 133 : 139, a), [x2, y2] = P(146, a); ticks += `<line${mj ? ' class="mj"' : ''} x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`; }
+  ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].forEach((t, i) => { const [x, y] = P(112, i * Math.PI / 6); nums += `<text class="num-r" x="${x}" y="${(+y + 8).toFixed(1)}">${t}</text>`; });
+  for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6, [x1, y1] = P(i % 3 ? 21 : 17, a, SUBY), [x2, y2] = P(25, a, SUBY); sub += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`; }
+  const done = (T.cycle || 0) % 4;
+  return `<svg id="fclock" viewBox="0 0 420 592" role="img" aria-label="Focus timer, drawn as a pocket watch">
+<defs>
+<linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#86672a"/><stop offset=".28" stop-color="#e4c97f"/><stop offset=".5" stop-color="#a47c34"/><stop offset=".74" stop-color="#ead18c"/><stop offset="1" stop-color="#755620"/></linearGradient>
+<radialGradient id="gold2" cx="40%" cy="34%"><stop offset="0" stop-color="#f2dda0"/><stop offset="1" stop-color="#a27a32"/></radialGradient>
+<radialGradient id="enamel" cx="45%" cy="36%" r="72%"><stop offset="0" stop-color="#fffbf3"/><stop offset=".78" stop-color="#f4ecd9"/><stop offset="1" stop-color="#e3d5b7"/></radialGradient>
+<pattern id="hx" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#7a1f24" stroke-width="1" stroke-opacity=".55"/></pattern>
+<pattern id="hv" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#2f6b5c" stroke-width="1" stroke-opacity=".55"/></pattern>
+<linearGradient id="gl" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<clipPath id="ap"><circle cx="${C}" cy="${APY}" r="27"/></clipPath><clipPath id="dialc"><circle cx="${C}" cy="${Y}" r="150"/></clipPath>
+</defs>
+<path d="M243 30 C300 8 352 50 440 26" fill="none" stroke="url(#gold)" stroke-width="5" stroke-dasharray="7 3.4" stroke-linecap="round"/>
+<ellipse cx="${C}" cy="36" rx="33" ry="26" fill="none" stroke="url(#gold)" stroke-width="9"/><ellipse cx="${C}" cy="36" rx="38" ry="31" fill="none" stroke="#5b4318" stroke-width=".7"/><ellipse cx="${C}" cy="36" rx="28.5" ry="21.5" fill="none" stroke="#5b4318" stroke-width=".7"/>
+<rect x="${C - 19}" y="58" width="38" height="16" rx="4" fill="url(#gold)" stroke="#5b4318"/>
+<path d="M${C - 14} 59 V73 M${C - 8} 59 V73 M${C - 2} 59 V73 M${C + 4} 59 V73 M${C + 10} 59 V73 M${C + 15} 60 V72" stroke="#5b4318" stroke-width=".8"/>
+<path d="M${C - 12} 74 H${C + 12} L${C + 16} 92 H${C - 16}Z" fill="url(#gold)" stroke="#5b4318"/>
+<circle cx="${C}" cy="${Y}" r="182" fill="url(#gold)" stroke="#5b4318" stroke-width="1.5"/>
+<g fill="#f4dc98" stroke="#6e5221" stroke-width=".5">${beads}</g>
+<circle cx="${C}" cy="${Y}" r="164" fill="url(#gold2)" stroke="#6e5221"/><circle cx="${C}" cy="${Y}" r="157" fill="none" stroke="#6e5221" stroke-width=".8" stroke-dasharray="1 2.4"/>
+<circle cx="${C}" cy="${Y}" r="150" fill="url(#enamel)" stroke="#8a6a2c" stroke-width="1.2"/>
+<path class="sec1" id="fsec1" d=""/><path class="sec2" id="fsec2" d=""/>
+<circle cx="${C}" cy="${Y}" r="146" fill="none" stroke="#2a211b" stroke-width=".9"/><circle cx="${C}" cy="${Y}" r="139" fill="none" stroke="#2a211b" stroke-width=".5"/><circle cx="${C}" cy="${Y}" r="128" fill="none" stroke="#2a211b" stroke-width=".6"/>
+<g class="tk">${ticks}</g>${nums}
+<g clip-path="url(#ap)"><circle cx="${C}" cy="${APY}" r="27" fill="#2b2016"/>
+<path class="gear" d="${gearD(C + 15, APY + 8, 16, 20, 16.5)}" fill="#c9a75a" stroke="#5b4318" stroke-width=".6"/><circle cx="${C + 15}" cy="${APY + 8}" r="5" fill="#8a6a2c"/><circle cx="${C + 15}" cy="${APY + 8}" r="1.8" fill="#a3122a"/>
+<g class="bal"><circle cx="${C - 7}" cy="${APY - 4}" r="14" fill="none" stroke="#dcc07a" stroke-width="2.6"/><path d="M${C - 7} ${APY - 18} V${APY + 10} M${C - 19} ${APY + 3} L${C + 5} ${APY - 11} M${C - 19} ${APY - 11} L${C + 5} ${APY + 3}" stroke="#dcc07a" stroke-width="1.1"/><circle cx="${C - 7}" cy="${APY - 4}" r="2.6" fill="#a3122a"/></g>
+<path d="M${C - 7} ${APY - 4} m0 -3 a3 3 0 1 1 -3 3 a6 6 0 1 1 6 6 a9 9 0 1 1 -9 -9" fill="none" stroke="#e8d8a8" stroke-width=".6"/></g>
+<circle cx="${C}" cy="${APY}" r="27" fill="none" stroke="#8a6a2c" stroke-width="2.2"/><circle cx="${C}" cy="${APY}" r="30.5" fill="none" stroke="#2a211b" stroke-width=".6"/>
+<circle cx="${C}" cy="${SUBY}" r="27" fill="#f7f0e1" stroke="#2a211b" stroke-width=".8"/><circle cx="${C}" cy="${SUBY}" r="24" fill="none" stroke="#2a211b" stroke-width=".4"/><g stroke="#2a211b" stroke-width=".8">${sub}</g>
+<line id="fsub" x1="${C}" y1="${SUBY + 5}" x2="${C}" y2="${SUBY - 22}" stroke="#24324f" stroke-width="1.4" stroke-linecap="round"/><circle cx="${C}" cy="${SUBY}" r="2.2" fill="#24324f"/>
+<g id="fhandg"><path d="M${C - 1.8} ${Y + 26} L${C - 2.7} ${Y - 92} L${C} ${Y - 137} L${C + 2.7} ${Y - 92} L${C + 1.8} ${Y + 26}Z" fill="#24324f"/><circle cx="${C}" cy="${Y - 101}" r="7" fill="none" stroke="#24324f" stroke-width="2.6"/><circle cx="${C}" cy="${Y + 31}" r="5.6" fill="#24324f"/><path d="M${C - .6} ${Y - 20} L${C - .9} ${Y - 90}" stroke="#7d93c2" stroke-width=".6"/></g>
+<circle cx="${C}" cy="${Y}" r="7.6" fill="url(#gold2)" stroke="#5b4318"/><circle cx="${C}" cy="${Y}" r="2.6" fill="#a3122a"/>
+<g clip-path="url(#dialc)"><path d="M${C - 128} ${Y - 72} A150 150 0 0 1 ${C + 42} ${Y - 140}" fill="none" stroke="#fff" stroke-width="12" stroke-opacity=".3" stroke-linecap="round"/><rect class="glint" x="${C - 60}" y="${Y - 170}" width="44" height="340" fill="url(#gl)" transform="rotate(25 ${C} ${Y})"/></g>
+<path d="${plaque(C - 146, C + 146, 466, 556, 18)}" fill="#fbf6ea" stroke="#a8803a" stroke-width="1.6"/><path d="${plaque(C - 139, C + 139, 472, 550, 15)}" fill="none" stroke="#8b7558" stroke-width=".7"/>
+<text class="time" id="ftime" x="${C}" y="526">–</text>
+${[0, 1, 2, 3].map(i => `<path class="cyc${i < done ? ' on' : ''}" d="M${C - 33 + i * 22} 537 l4.5 4.5 l-4.5 4.5 l-4.5 -4.5z"/>`).join('')}
+<text class="lbl" id="flbl" x="${C}" y="582"></text>
+</svg>`;
+}
+function windowSvg() {
+  const cloud = '<path d="M0 40 C0 26 16 20 26 25 C30 9 56 7 64 21 C72 11 94 15 94 31 C106 31 110 44 98 48 H6 C0 48 0 44 0 40Z" fill="#fbf8f0" stroke="#5a4a3a" stroke-width=".8"/><path d="M14 40 C24 36 34 38 40 42 M56 36 C66 33 76 35 84 40" fill="none" stroke="#8b7558" stroke-width=".6"/>';
+  const motes = [[330, 360, 0], [362, 420, 1.5], [300, 470, 3], [390, 520, 4.5], [346, 560, 6], [410, 450, 2.2], [280, 400, 5.2], [372, 330, 7]].map(([x, y, d]) => `<circle class="mote" cx="${x}" cy="${y}" r="${(1.3 + (x % 3) * .5).toFixed(1)}" fill="#d9b25e" style="animation-delay:-${d}s"/>`).join('');
+  return `<svg class="window" viewBox="0 0 600 700" aria-hidden="true" focusable="false">
+<defs><clipPath id="wclip"><path d="M70 690 V300 A230 230 0 0 1 530 300 V690Z"/></clipPath>
+<linearGradient id="wsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dfe3dc"/><stop offset=".7" stop-color="#f1ead8"/><stop offset="1" stop-color="#e8dcc0"/></linearGradient>
+<linearGradient id="wbeam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d38a" stop-opacity=".55"/><stop offset="1" stop-color="#f3d38a" stop-opacity="0"/></linearGradient>
+<pattern id="whx" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(60)"><line x1="0" y1="0" x2="0" y2="3" stroke="#5a4a3a" stroke-width=".55"/></pattern></defs>
+<g clip-path="url(#wclip)"><rect width="600" height="700" fill="url(#wsky)"/>
+<g transform="translate(0 110)"><g class="cloud">${cloud}</g></g><g transform="translate(0 210) scale(.8)"><g class="cloud c2">${cloud}</g></g><g transform="translate(0 60) scale(.65)"><g class="cloud c3">${cloud}</g></g>
+<path d="M70 690 V610 H108 V588 H114 V566 H122 V588 H150 V616 H188 V574 L204 548 L220 574 V614 H248 V524 L262 452 L276 524 V600 H300 V566 H338 V594 H356 V544 H364 V504 L376 486 L388 504 V544 H396 V604 H430 V578 H468 V560 H476 V578 H530 V690Z" fill="#e4d9c1"/>
+<path d="M70 690 V610 H108 V588 H114 V566 H122 V588 H150 V616 H188 V574 L204 548 L220 574 V614 H248 V524 L262 452 L276 524 V600 H300 V566 H338 V594 H356 V544 H364 V504 L376 486 L388 504 V544 H396 V604 H430 V578 H468 V560 H476 V578 H530 V690Z" fill="url(#whx)" stroke="#5a4a3a" stroke-width=".8"/>
+<circle cx="376" cy="522" r="8" fill="#fbf6ea" stroke="#5a4a3a" stroke-width=".8"/><path d="M376 522 V516 M376 522 L380 524" stroke="#5a4a3a" stroke-width=".8"/>
+<path d="M150 0 L450 0 L600 700 L0 700Z" fill="url(#wbeam)" opacity=".7"/>${motes}</g>
+<path d="M70 690 V300 A230 230 0 0 1 530 300 V690" fill="none" stroke="#5b3a22" stroke-width="16"/><path d="M58 690 V300 A242 242 0 0 1 542 300 V690" fill="none" stroke="#2a211b" stroke-width="1"/><path d="M78 690 V300 A222 222 0 0 1 522 300 V690" fill="none" stroke="#2a211b" stroke-width=".8"/>
+<path d="M300 70 V690 M70 300 H530 M70 500 H530" stroke="#5b3a22" stroke-width="8"/><path d="M185 92 V690 M415 92 V690 M70 400 H530 M70 600 H530" stroke="#5b3a22" stroke-width="2.4"/>
+<path d="M40 690 H560 V706 H40Z" fill="#5b3a22" stroke="#2a211b"/>
+</svg>`;
+}
+function curtainSvg(side) {
+  return `<svg class="curtain ${side}" viewBox="0 0 150 800" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+<defs><pattern id="cx${side}" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(80)"><line x1="0" y1="0" x2="0" y2="3" stroke="#3d1013" stroke-width=".7"/></pattern></defs>
+<path d="M0 0 H150 C140 140 120 300 70 470 C112 560 128 680 132 800 H0Z" fill="#7a1f24"/><path d="M0 0 H150 C140 140 120 300 70 470 C112 560 128 680 132 800 H0Z" fill="url(#cx${side})" opacity=".45"/>
+<path d="M30 0 C34 160 40 320 44 470 M70 0 C80 150 86 300 62 470 M110 0 C116 120 104 300 66 470 M40 500 C48 600 60 700 70 800 M80 500 C92 600 104 700 110 800" fill="none" stroke="#4c1013" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+<path d="M150 0 C140 140 120 300 70 470 C112 560 128 680 132 800" fill="none" stroke="#c9a75a" stroke-width="2" vector-effect="non-scaling-stroke"/>
+<path d="M0 456 C30 470 60 474 76 470" fill="none" stroke="#c9a75a" stroke-width="4" vector-effect="non-scaling-stroke"/>
+</svg>`;
+}
+function deskHtml() {
+  const s = (cls, vb, inner) => `<svg class="it ${cls}" viewBox="${vb}" aria-hidden="true" focusable="false">${inner}</svg>`;
+  const hatch = id => `<defs><pattern id="${id}" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3" stroke="#2a211b" stroke-width=".55"/></pattern></defs>`;
+  return `<div class="desk">
+${s('candle', '0 0 110 170', `<defs><radialGradient id="cg"><stop offset="0" stop-color="#f7d58a" stop-opacity=".85"/><stop offset="1" stop-color="#f7d58a" stop-opacity="0"/></radialGradient></defs>
+<circle class="cglow" cx="50" cy="30" r="48" fill="url(#cg)"/><path d="M42 58 V150 H58 V58Z" fill="#fbf3e1" stroke="#2a211b" stroke-width="1"/><path d="M42 64 C46 72 48 70 50 64 C52 74 55 74 58 66" fill="#fbf3e1" stroke="#2a211b" stroke-width=".8"/><path d="M50 58 V50" stroke="#2a211b" stroke-width="1.2"/>
+<path class="flame" d="M50 50 C43 42 45 30 50 18 C55 30 57 42 50 50Z" fill="#eba83a" stroke="#a3611d" stroke-width=".7"/><path class="flame" d="M50 48 C47 44 47 38 50 32 C53 38 53 44 50 48Z" fill="#fff2c2"/>
+<ellipse cx="50" cy="152" rx="38" ry="8" fill="#c9a75a" stroke="#5b4318"/><ellipse cx="50" cy="150" rx="16" ry="4" fill="#a47c34" stroke="#5b4318" stroke-width=".7"/><path d="M86 150 C104 150 104 134 90 134" fill="none" stroke="#a47c34" stroke-width="3.5"/>`)}
+${s('books', '0 0 240 100', `${hatch('dbh')}<rect x="10" y="62" width="220" height="30" rx="2" fill="#5c2a1e" stroke="#2a211b"/><rect x="10" y="62" width="220" height="30" rx="2" fill="url(#dbh)" opacity=".35"/><path d="M22 62 V92 M218 62 V92 M28 62 V92" stroke="#c9a75a" stroke-width="1.2"/><rect x="100" y="71" width="40" height="11" fill="#e8d6ad" stroke="#2a211b" stroke-width=".7"/>
+<rect x="24" y="36" width="190" height="26" rx="2" fill="#2f4b3e" stroke="#2a211b"/><path d="M36 36 V62 M202 36 V62" stroke="#c9a75a" stroke-width="1.2"/><rect x="98" y="44" width="40" height="10" fill="#e8d6ad" stroke="#2a211b" stroke-width=".7"/>
+<path d="M60 36 C80 20 110 18 128 30 C146 18 176 20 196 36 Z" fill="#fbf6ea" stroke="#2a211b"/><path d="M128 30 V36 M76 30 C90 26 104 26 118 30 M138 30 C152 26 166 26 182 30" stroke="#8b7558" stroke-width=".7" fill="none"/>`)}
+${s('letter', '0 0 150 80', `<path d="M8 70 L22 14 L142 22 L130 76Z" fill="#fbf6ea" stroke="#2a211b"/><path d="M22 14 L80 50 L142 22" fill="none" stroke="#8b7558"/><circle cx="80" cy="50" r="9" fill="#7a1f24" stroke="#4c1013"/><path d="M76 50 h8 M80 46 v8" stroke="#f3dccd" stroke-width=".8"/>`)}
+${s('specs', '0 0 120 50', `<ellipse cx="34" cy="30" rx="20" ry="15" fill="#f6f1e4" fill-opacity=".6" stroke="#5b4318" stroke-width="1.6"/><ellipse cx="86" cy="30" rx="20" ry="15" fill="#f6f1e4" fill-opacity=".6" stroke="#5b4318" stroke-width="1.6"/><path d="M54 28 C58 22 62 22 66 28 M14 26 C6 22 2 18 0 10 M106 26 C112 20 116 16 118 8" fill="none" stroke="#5b4318" stroke-width="1.4"/><path d="M26 22 C30 20 34 20 38 22" stroke="#fff" stroke-width="1.2"/>`)}
+${s('hourglass', '0 0 90 130', `<defs><clipPath id="hgT"><path d="M15 10 C15 44 38 52 45 64 C52 52 75 44 75 10Z"/></clipPath><clipPath id="hgB"><path d="M15 120 C15 86 38 76 45 64 C52 76 75 86 75 120Z"/></clipPath></defs>
+<rect x="4" y="2" width="82" height="9" rx="2" fill="#5b3a22" stroke="#2a211b"/><rect x="4" y="119" width="82" height="9" rx="2" fill="#5b3a22" stroke="#2a211b"/><path d="M10 11 V119 M80 11 V119" stroke="#5b3a22" stroke-width="4"/>
+<g clip-path="url(#hgT)"><rect id="sandT" x="10" y="20" width="70" height="44" fill="#d7b06a"/></g><g clip-path="url(#hgB)"><rect id="sandB" x="10" y="120" width="70" height="0" fill="#d7b06a"/></g>
+<line id="sandS" class="stream" x1="45" y1="64" x2="45" y2="118" stroke="#c49a50" stroke-width="1.6" opacity="0"/>
+<path d="M15 10 C15 44 38 52 45 64 C52 52 75 44 75 10 M15 120 C15 86 38 76 45 64 C52 76 75 86 75 120" fill="none" stroke="#2a211b" stroke-width="1.1"/><path d="M22 16 C22 36 30 44 36 50" stroke="#fff" stroke-opacity=".8" stroke-width="1.6" fill="none"/>`)}
+${s('ink', '0 0 150 120', `${hatch('dih')}<path d="M20 112 V82 C20 76 26 74 32 74 H60 C66 74 70 76 70 82 V112Z" fill="#2a211b"/><path d="M20 112 V82 C20 76 26 74 32 74 H60 C66 74 70 76 70 82 V112Z" fill="url(#dih)" opacity=".4"/><rect x="32" y="66" width="26" height="9" fill="#a47c34" stroke="#2a211b"/>
+<path d="M46 68 C66 48 94 26 146 4" fill="none" stroke="#2a211b" stroke-width="1.2"/><path d="M78 50 C92 32 116 14 146 4 C126 20 104 36 88 56Z" fill="#f6efdd" stroke="#2a211b" stroke-width=".9"/><path d="M92 46 l8 -1 M100 39 l8 -1.5 M108 33 l8 -2 M116 27 l8 -2.5 M124 21 l8 -3 M84 50 l-2 -7 M92 44 l-2 -7 M100 38 l-2 -7 M108 32 l-1 -7" stroke="#8b7558" stroke-width=".6"/>`)}
+</div>`;
+}
+function celebrate() {
+  const c = $('#fclock'), s = $('#fband');
+  c?.classList.remove('chime'); s?.classList.remove('flare');
+  void c?.getBoundingClientRect();
+  c?.classList.add('chime'); s?.classList.add('flare');
+  setTimeout(() => { c?.classList.remove('chime'); s?.classList.remove('flare'); }, 1800);
+}
 
 // ---------- desktop app ----------
 let desk = null, badge = null;
