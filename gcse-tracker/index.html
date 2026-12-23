@@ -370,6 +370,34 @@ footer.colophon .tail path[stroke="#2a211b"]{stroke:#c2b192}
 body.zen .fctl{--ink:#efe4cc}
 @media(max-width:620px){.section>.wrap,#ed{border-width:14px;padding:8px 10px 14px}.section>.wrap:has(.cards,.mult,.redo,.days){padding:0 16px}}
 @media(prefers-reduced-motion:reduce){.twk{animation:none}}
+
+/* ===== words can't be selected or long-pressed; form fields still can ===== */
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+/* ===== question parts sit under their question ===== */
+.qrow.part{margin-left:28px;position:relative}
+.qrow.part::before{content:"";position:absolute;left:-18px;top:0;height:30px;width:12px;border-left:1.5px solid var(--gilt);border-bottom:1.5px solid var(--gilt);border-bottom-left-radius:7px;opacity:.85}
+.qrow.part .qn{font-style:italic}
+/* ===== specific reasons and Claude's verdict ===== */
+.why .whysub{flex-basis:100%;font:600 13px var(--bd);font-variant-caps:all-small-caps;letter-spacing:.08em;color:var(--mut);margin-top:4px}
+.why .whyai{flex-basis:100%;text-align:left;margin-top:2px}
+.why .aiw{flex-basis:100%}
+.why .aiw:empty{display:none}
+/* ===== adding many questions ===== */
+.addrow .bulk{display:inline-flex;gap:6px;align-items:center}
+.addrow .bulk input{width:120px;min-height:38px}
+#qfill:empty{display:none}
+#qfill{margin:6px 0 12px}
+/* ===== study streak ===== */
+.streakb{display:inline-flex;align-items:center;gap:6px;color:#f0c46a;text-decoration:none;font:italic 15px var(--bd);padding:4px 8px}
+.streakb svg{width:13px;height:18px;filter:drop-shadow(0 0 4px rgba(240,180,80,.55))}
+.streakb b{font:600 17px var(--bd);font-style:normal;color:#f6e7c8}
+.streakb span{color:#c2b192}
+.streakb.cold{color:#a8987c}.streakb.cold svg{filter:none}
+.streakline{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:16px;color:#e8dcc2}
+.streakline svg{width:14px;height:19px;color:#f0c46a;flex:none;filter:drop-shadow(0 0 4px rgba(240,180,80,.5))}
+.streakline.cold svg{color:#a8987c;filter:none}
+@media (max-width:560px){.streakb span{display:none}.qrow.part{margin-left:18px}.qrow.part::before{left:-12px;width:8px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>

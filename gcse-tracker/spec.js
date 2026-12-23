@@ -16,7 +16,7 @@ window.SPEC = (() => {
       groups: [
         g('Number', ['Factors, multiples & primes (HCF/LCM)', 'Fractions', 'Recurring decimals', 'Percentages & percentage change', 'Reverse percentages', 'Indices (negative & fractional)', 'Standard form', 'Surds & rationalising', 'Rounding & estimation', 'Bounds & error intervals', 'Product rule for counting']),
         g('Algebra', ['Expanding & simplifying', 'Factorising (incl. quadratics)', 'Algebraic fractions', 'Rearranging formulae', 'Linear equations', 'Quadratic equations (formula & completing the square)', 'Simultaneous equations (linear)', 'Simultaneous equations (linear & quadratic)', 'Linear inequalities', 'Quadratic inequalities', 'Sequences (nth term, geometric, quadratic)', 'Functions (composite & inverse)', 'Algebraic proof', 'Iteration', 'Straight-line graphs (y = mx + c)', 'Parallel & perpendicular lines', 'Quadratic graphs & turning points', 'Cubic, reciprocal & exponential graphs', 'Graph transformations', 'Equation of a circle & tangents', 'Gradients & area under graphs', 'Trig graphs']),
-        g('Ratio, proportion & rates', ['Ratio', 'Direct & inverse proportion', 'Compound measures (speed, density, pressure)', 'Compound interest, growth & decay', 'Units & conversions', 'Best buys & money problems']),
+        g('Ratio, proportion & rates', ['Ratio', 'Direct & inverse proportion', 'Compound measures (speed, density, pressure)', 'Kinematics (speed, velocity & acceleration)', 'Compound interest, growth & decay', 'Units & conversions', 'Best buys & money problems']),
         g('Geometry & measures', ['Angles in parallel lines & polygons', 'Circle theorems', 'Constructions & loci', 'Bearings & scale drawings', 'Transformations', 'Congruence & similarity', 'Similar shapes (area & volume)', "Pythagoras' theorem", 'Trigonometry (SOHCAHTOA)', 'Exact trig values', 'Sine & cosine rules, ½ab sin C', '3D Pythagoras & trigonometry', 'Area & perimeter (incl. arcs & sectors)', 'Volume & surface area', 'Vectors (incl. vector proof)', 'Plans & elevations']),
         g('Probability', ['Basic probability & expected outcomes', 'Relative frequency', 'Tree diagrams & conditional probability', 'Venn diagrams & set notation', 'Two-way tables & sample spaces']),
         g('Statistics', ['Averages & range (incl. from tables)', 'Grouped data & estimated mean', 'Histograms', 'Cumulative frequency & box plots', 'Scatter graphs & correlation', 'Sampling', 'Charts & time series', 'Comparing distributions']),
@@ -71,7 +71,7 @@ window.SPEC = (() => {
         g('Electricity', ['Circuit symbols & diagrams', 'Charge, current & potential difference', 'Resistance & V = IR', 'I–V characteristics', 'Series & parallel circuits', 'Mains electricity & plugs', 'Power & energy transfer in circuits', 'The National Grid', 'Static electricity', 'Electric fields'], ['p1']),
         g('Particle model of matter', ['Density', 'Changes of state & internal energy', 'Specific latent heat', 'Particle motion & gas pressure', 'Pressure & volume of gases'], ['p1']),
         g('Atomic structure', ['Atoms & isotopes', 'Development of the atomic model', 'Radioactive decay & nuclear equations', 'Alpha, beta & gamma radiation', 'Half-life', 'Contamination & irradiation', 'Background radiation', 'Uses & dangers of radiation', 'Nuclear fission & fusion'], ['p1']),
-        g('Forces', ['Scalars & vectors', 'Contact & non-contact forces', 'Weight & gravity', 'Resultant forces & free body diagrams', 'Resolving forces', 'Work done', 'Forces & elasticity (Hooke\'s law)', 'Moments, levers & gears', 'Pressure in fluids & upthrust', 'Distance–time & velocity–time graphs', 'Acceleration & v² − u² = 2as', "Newton's laws", 'Terminal velocity', 'Stopping distances & reaction times', 'Momentum & conservation', 'Changes in momentum (impulse)'], ['p2']),
+        g('Forces', ['Scalars & vectors', 'Contact & non-contact forces', 'Weight & gravity', 'Resultant forces & free body diagrams', 'Resolving forces', 'Work done', 'Forces & elasticity (Hooke\'s law)', 'Moments, levers & gears', 'Pressure in fluids & upthrust', 'Kinematics: distance, displacement, speed & velocity', 'Distance–time & velocity–time graphs', 'Acceleration & v² − u² = 2as', "Newton's laws", 'Terminal velocity', 'Stopping distances & reaction times', 'Momentum & conservation', 'Changes in momentum (impulse)'], ['p2']),
         g('Waves', ['Transverse & longitudinal waves', 'Wave speed equation', 'Reflection & refraction', 'Sound waves & ultrasound', 'Seismic waves', 'Electromagnetic spectrum', 'Uses & dangers of EM waves', 'Lenses & ray diagrams', 'Visible light & colour', 'Black body radiation'], ['p2']),
         g('Magnetism & electromagnetism', ['Magnets & magnetic fields', 'Electromagnets & solenoids', 'Motor effect & F = BIl', 'Electric motors', 'Loudspeakers & microphones', 'Generator effect', 'Transformers'], ['p2']),
         g('Space physics', ['Solar system', 'Life cycle of stars', 'Orbital motion & satellites', 'Red-shift & the Big Bang'], ['p2']),
@@ -160,5 +160,56 @@ window.SPEC = (() => {
     { id: 'blank', label: "Didn't attempt", short: 'Blank' }
   ];
 
-  return { subjects, reasons };
+  // Mistakes particular to a subject. Each one also counts towards a general reason above (its parent),
+  // so the charts stay comparable across subjects.
+  const D = (id, label, parent) => ({ id, label, parent });
+  const detail = [
+    D('m_arith', 'Arithmetic or sign slip', 'careless'), D('m_working', "Didn't show working", 'technique'),
+    D('m_accuracy', 'Rounding or accuracy', 'careless'), D('m_method', 'Wrong method', 'knowledge'),
+    D('m_formula', 'Forgot the formula', 'knowledge'), D('m_calc', 'Calculator slip', 'careless'),
+    D('s_units', 'Units missing or wrong', 'careless'), D('s_equation', "Didn't recall the equation", 'knowledge'),
+    D('s_rearrange', 'Rearranging slip', 'careless'), D('s_sigfig', 'Significant figures', 'careless'),
+    D('s_practical', 'Required practical', 'knowledge'), D('s_terms', 'Missing key words', 'technique'),
+    D('s_detail', 'Not enough points for the marks', 'technique'), D('s_six', '6-mark answer structure', 'technique'),
+    D('s_data', "Didn't use the data or graph", 'technique'), D('c_balance', 'Equation not balanced', 'careless'),
+    D('c_moles', 'Moles or ratio calculation', 'knowledge'),
+    D('e_quotes', 'No quotes or evidence', 'technique'), D('e_analysis', "Explained but didn't analyse", 'technique'),
+    D('e_methods', "Missed the writer's methods", 'knowledge'), D('e_terms', 'No subject terminology', 'technique'),
+    D('e_focus', "Drifted from the question's focus", 'misread'), D('e_plan', 'Weak structure or planning', 'technique'),
+    D('e_crafting', 'Writing not crafted enough', 'technique'), D('e_spag', 'Spelling, punctuation & grammar', 'careless'),
+    D('l_context', 'Missing context (AO3)', 'knowledge'), D('l_argument', 'No clear argument', 'technique'),
+    D('l_text', "Didn't know the text well enough", 'knowledge'), D('l_whole', "Didn't cover the whole text", 'technique'),
+    D('b_apply', "Didn't apply it to the case study", 'technique'), D('b_eval', 'No judgement or evaluation', 'technique'),
+    D('b_chain', "Didn't develop the point", 'technique'), D('b_onesided', 'One-sided answer', 'technique'),
+    D('b_define', 'Wrong definition', 'knowledge'), D('b_calc', 'Calculation slip', 'careless'),
+    D('cs_trace', 'Trace table slip', 'careless'), D('cs_code', 'Code or pseudocode error', 'careless'),
+    D('cs_logic', 'Logic error', 'knowledge'), D('cs_edge', 'Missed an edge case', 'careless'),
+    D('cs_scenario', "Didn't use the scenario", 'technique'), D('cs_terms', 'Missing key terms', 'technique'),
+    D('g_terms', 'Missing key words', 'technique'), D('g_detail', 'Not enough detail for the marks', 'technique'),
+    D('g_evidence', 'No example or evidence', 'technique'), D('g_spag', 'Spelling & grammar', 'careless')
+  ];
+  const detailFor = {
+    maths: ['m_arith', 'm_working', 'm_accuracy', 'm_method', 'm_formula', 'm_calc'],
+    biology: ['s_terms', 's_detail', 's_practical', 's_data', 's_six', 's_units'],
+    chemistry: ['c_balance', 'c_moles', 's_units', 's_sigfig', 's_practical', 's_terms', 's_six'],
+    physics: ['s_units', 's_equation', 's_rearrange', 's_sigfig', 's_practical', 's_data', 's_six'],
+    englang: ['e_quotes', 'e_analysis', 'e_methods', 'e_terms', 'e_focus', 'e_plan', 'e_crafting', 'e_spag'],
+    englit: ['e_quotes', 'e_analysis', 'l_context', 'l_argument', 'l_text', 'l_whole', 'e_spag'],
+    business: ['b_apply', 'b_eval', 'b_chain', 'b_onesided', 'b_define', 'b_calc'],
+    cs: ['cs_trace', 'cs_code', 'cs_logic', 'cs_edge', 'cs_scenario', 'cs_terms'],
+    other: ['g_terms', 'g_detail', 'g_evidence', 'g_spag']
+  };
+
+  // Other names people search topics by.
+  const aliases = {
+    kinematics: ['kinematics', 'speed', 'velocity', 'accelerat', 'distance–time', 'velocity–time', '2as'],
+    suvat: ['kinematics', 'accelerat', '2as', 'velocity'],
+    motion: ['kinematics', 'speed', 'velocity', 'accelerat', 'motion'],
+    sohcahtoa: ['trigonometry'], trig: ['trig'], pythagoras: ['pythagoras'],
+    moles: ['mole'], 'rates of reaction': ['rate'], electrolysis: ['electrolysis'],
+    poems: ['poetry', 'power & conflict'], poetry: ['poetry', 'power & conflict'],
+    jekyll: ['jekyll'], macbeth: ['macbeth'], dna: ['dna']
+  };
+
+  return { subjects, reasons, detail, detailFor, aliases };
 })();
