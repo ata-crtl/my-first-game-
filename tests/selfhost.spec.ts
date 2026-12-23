@@ -1,0 +1,180 @@
+import { test, expect, request, type Page, type BrowserContext } from '@playwright/test';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+// The self-hosted tracker (gcse-tracker/server): accounts, privacy, sync, photos and both Claude routes.
+// Started by tests/fixtures/selfhost-server.js with invite code "test-invite".
+test.describe.configure({ mode: 'serial' });
+
+const PW = 'long password 1', INVITE = 'test-invite';
+const GOOD_KEY = 'sk-ant-api03-goodkey000000000000000000000000';
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const H = { 'x-tracker': '1', 'content-type': 'application/json' };
+const logs = () => JSON.parse(fs.readFileSync(path.join(os.tmpdir(), 'tracker-test-logs.json'), 'utf8'));
+const lines = (f: string) => fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
+
+// Sign-in attempts are limited per visitor; give each test its own address so they don't share the limit.
+let n = 0;
+const asVisitor = (ctx: BrowserContext) => ctx.setExtraHTTPHeaders({ 'cf-connecting-ip': `10.9.${n >> 8}.${++n & 255}` });
+
+async function signUp(page: Page, name: string, invite = INVITE, pw = PW) {
+  await page.goto('/');
+  await page.click('[data-mode=up]');
+  await page.fill('#au', name); await page.fill('#ap', pw); await page.fill('#ai', invite);
+  await page.click('#ago');
+}
+async function signIn(page: Page, name: string, pw = PW) {
+  await page.goto('/');
+  await page.fill('#au', name); await page.fill('#ap', pw);
+  await page.click('#ago');
+  await expect(page.locator('.whoami')).toHaveText(`Signed in as ${name}`);
+  await expect(page.locator('#sync')).toContainText('Synced');
+}
+const me = (page: Page) => page.evaluate(async () => (await (await fetch('/api/me')).json()).user);
+
+test.beforeAll(async () => {
+  // The first account becomes the owner.
+  const api = await request.newContext({ baseURL: 'http://127.0.0.1:8790', extraHTTPHeaders: { ...H, 'cf-connecting-ip': '10.8.0.1' } });
+  const r = await api.post('/api/signup', { data: { username: 'owner', password: PW, invite: INVITE } });
+  expect((await r.json()).user.role).toBe('owner');
+  await api.dispose();
+});
+test.beforeEach(async ({ context }) => asVisitor(context));
+
+test('sign-up checks the invite code, username and password', async ({ page }) => {
+  await signUp(page, 'friend', 'wrong-code');
+  await expect(page.locator('#aerr')).toHaveText('That invite code is not right.');
+  await page.fill('#au', 'x!'); await page.fill('#ai', INVITE); await page.click('#ago');
+  await expect(page.locator('#aerr')).toContainText('Usernames are 3–32');
+  await page.fill('#au', 'friend'); await page.fill('#ap', 'short'); await page.click('#ago');
+  await expect(page.locator('#aerr')).toContainText('at least 8 characters');
+  await page.fill('#ap', PW); await page.click('#ago');
+  await expect(page.locator('.whoami')).toHaveText('Signed in as friend');
+  await expect(page.getByRole('link', { name: 'Log your first paper' })).toBeVisible();
+  expect((await me(page)).role).toBe('member');
+  await page.click('#signout');
+  await expect(page.locator('#auth')).toBeVisible();
+  await page.fill('#au', 'friend'); await page.fill('#ap', 'not the password'); await page.click('#ago');
+  await expect(page.locator('#aerr')).toHaveText('Wrong username or password.');
+});
+
+test('papers and photos sync between your devices and stay private to you', async ({ page, browser }) => {
+  await signIn(page, 'owner');
+  await page.locator('header').getByRole('link', { name: 'Log a paper' }).click();
+  await page.locator('#ed button.chip', { hasText: 'Physics' }).click();
+  await page.locator('[data-act=dpaper]').first().click();
+  const row = page.locator('.qrow').first();
+  await row.locator('.topic').click(); await page.fill('#pq', 'Half'); await page.click('#plist button[data-t="Half-life"]');
+  await row.locator('[data-f=got]').fill('2'); await row.locator('[data-f=max]').fill('5');
+  await row.locator('[data-act=more]').click();
+  await row.locator('input[data-photo=question]').setInputFiles({ name: 'q.png', mimeType: 'image/png', buffer: PNG });
+  const photo = await row.locator('.photos img').getAttribute('src');
+  await page.click('[data-act=save]');
+  await expect(page.getByText('Question by question')).toBeVisible();
+  const owner = await me(page);
+
+  // Another device, same account.
+  const tablet = await (await browser.newContext({ viewport: { width: 800, height: 1280 }, extraHTTPHeaders: { 'cf-connecting-ip': '10.7.0.2' } })).newPage();
+  await signIn(tablet, 'owner');
+  await expect(tablet.locator('#view h1')).toHaveText('Half-life is costing you the most marks');
+
+  // A friend sees none of it.
+  const friend = await (await browser.newContext({ extraHTTPHeaders: { 'cf-connecting-ip': '10.7.0.3' } })).newPage();
+  await signIn(friend, 'friend');
+  await expect(friend.getByRole('link', { name: 'Log your first paper' })).toBeVisible();
+  const probes = await friend.evaluate(async ([id, img]) => {
+    const h = { 'x-tracker': '1', 'content-type': 'application/json' };
+    return [
+      (await fetch('/api/col?path=' + encodeURIComponent(`data/users/${id}/lists/papers`))).status,
+      (await fetch('/api/doc?path=' + encodeURIComponent(`data/users/${id}/profile`), { method: 'PUT', headers: h, body: '{"x":1}' })).status,
+      (await fetch(img!)).status,
+      (await fetch('/api/doc?path=' + encodeURIComponent('data/users/../../etc/passwd'))).status,
+    ];
+  }, [owner.id, photo] as const);
+  expect(probes, 'read their papers / write their profile / their photo / path trick').toEqual([403, 403, 404, 403]);
+  expect(await page.evaluate(async img => (await fetch(img!)).status, photo)).toBe(200);
+});
+
+test('requests from other sites, without the app header, or after sign-out are refused', async ({ page }) => {
+  await signIn(page, 'friend');
+  const id = (await me(page)).id;
+  const res = await page.evaluate(async uid => {
+    const doc = '/api/doc?path=' + encodeURIComponent(`data/users/${uid}/profile`);
+    return [
+      (await fetch(doc, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' })).status,
+      (await fetch(doc, { method: 'PUT', headers: { 'x-tracker': '1', 'content-type': 'application/json' }, body: JSON.stringify({ x: 'y'.repeat(300000) }) })).status,
+      (await fetch('/api/assets', { method: 'POST', headers: { 'x-tracker': '1', 'content-type': 'text/html' }, body: '<script>alert(1)</script>' })).status,
+    ];
+  }, id);
+  expect(res, 'no app header / too large / not an image').toEqual([403, 413, 415]);
+  const cookies = await page.context().cookies();
+  const api = await request.newContext({ baseURL: 'http://127.0.0.1:8790', extraHTTPHeaders: { ...H, origin: 'https://evil.example', cookie: cookies.map(c => `${c.name}=${c.value}`).join('; ') } });
+  expect((await api.put('/api/doc?path=' + encodeURIComponent(`data/users/${id}/profile`), { data: {} })).status(), 'from another site').toBe(403);
+  await page.click('#signout');
+  await expect(page.locator('#auth')).toBeVisible();
+  const after = await request.newContext({ baseURL: 'http://127.0.0.1:8790', extraHTTPHeaders: { cookie: cookies.map(c => `${c.name}=${c.value}`).join('; ') } });
+  expect((await after.get('/api/me')).status(), 'old session after sign-out').toBe(401);
+});
+
+test('password guessing is locked out', async ({ page }) => {
+  await page.goto('/');
+  const codes = await page.evaluate(async () => {
+    const out = [];
+    for (let i = 0; i < 12; i++) out.push((await fetch('/api/login', { method: 'POST', headers: { 'x-tracker': '1', 'content-type': 'application/json' }, body: JSON.stringify({ username: 'owner', password: 'guess' + i }) })).status);
+    return out;
+  });
+  expect(codes).toEqual([401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 429, 429]);
+});
+
+test('the owner’s Claude features run through Claude Code', async ({ page }) => {
+  const before = lines(logs().FAKE_CLAUDE_LOG).length;
+  await signIn(page, 'owner');
+  expect((await me(page)).ai).toBe('code');
+  await page.evaluate(() => { location.hash = 'subjects'; });
+  await expect(page.locator('#aiset')).toContainText('Connected through Claude Code');
+  await page.click('#aitest');
+  await expect(page.locator('#aimsg')).toHaveText('Working – Claude answered.');
+  const signedOut = await page.evaluate(async () => (await fetch('/api/ai', { method: 'POST', headers: { 'x-tracker': '1', 'content-type': 'application/json' }, body: '{"prompt":"SIGNEDOUT","json":true}' })).text());
+  expect(JSON.parse(signedOut)).toEqual({ error: 'session_expired' });
+  const calls = lines(logs().FAKE_CLAUDE_LOG).slice(before);
+  expect(calls.length).toBe(2);
+  // Locked down: no tools unless the feature searches the web, nothing that runs commands.
+  for (const c of calls) { expect(c.args).toContain('dontAsk'); expect(c.args[c.args.indexOf('--tools') + 1]).toBe(''); }
+});
+
+test('friends use their own API key, which is never shown again', async ({ page }) => {
+  const claudeBefore = lines(logs().FAKE_CLAUDE_LOG).length;
+  await signIn(page, 'friend');
+  expect((await me(page)).ai).toBeNull();
+  expect((await page.evaluate(async () => (await fetch('/api/ai', { method: 'POST', headers: { 'x-tracker': '1', 'content-type': 'application/json' }, body: '{"prompt":"hi"}' })).status))).toBe(403);
+  await page.evaluate(() => { location.hash = 'subjects'; });
+  await page.fill('#akey', 'not-a-key'); await page.click('#aksave');
+  await expect(page.locator('#aimsg')).toContainText('starts with sk-ant-');
+  await page.fill('#akey', 'sk-ant-api03-wrongkey0000000000000000000000'); await page.click('#aksave');
+  await expect(page.locator('#aimsg')).toContainText("didn’t accept that key");
+  await page.fill('#akey', GOOD_KEY); await page.click('#aksave');
+  await expect(page.locator('#aitest')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#aiset')).toContainText('key ending 0000');
+  expect(JSON.stringify(await page.evaluate(async () => (await fetch('/api/ai/status')).json()))).not.toContain('goodkey');
+  await page.click('#aitest');
+  await expect(page.locator('#aimsg')).toHaveText('Working – Claude answered.');
+
+  // A web search that pauses and resumes, through the official SDK.
+  await page.locator('header').getByRole('link', { name: 'Log a paper' }).click();
+  await page.locator('#ed button.chip', { hasText: 'Maths' }).click();
+  await page.locator('[data-act=dpaper]').first().click();
+  await page.selectOption('select[data-d=year]', '2023');
+  await page.click('[data-act=findBounds]');
+  await expect(page.locator('#bdout b')).toContainText('9: 80');
+  const msgs = lines(logs().MOCK_LOG).filter((x: any) => x.p === '/v1/messages');
+  const [first, resumed] = msgs.slice(-2).map((x: any) => x.body);
+  expect([first.model, first.fallbacks, first.tools[0].type, first.output_config.effort]).toEqual(['claude-opus-5-6', 'default', 'web_search_20260318', 'medium']);
+  expect([resumed.messages.length, resumed.container]).toEqual([2, 'container_01']);
+  expect(lines(logs().FAKE_CLAUDE_LOG).length, 'friends never use the owner’s Claude Code').toBe(claudeBefore);
+
+  await page.click('[data-act=discard]');
+  await page.evaluate(() => { location.hash = 'subjects'; });
+  await page.click('#akdel');
+  await expect(page.locator('#akey')).toBeVisible();
+});

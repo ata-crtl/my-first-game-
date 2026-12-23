@@ -624,7 +624,7 @@ function syncTotals() {
   $('#tsc').textContent = s.max ? `${s.got} / ${s.max}` : '–';
   $('#tpc').textContent = s.pct != null ? s.pct + '%' : '';
   $('#tgr').textContent = s.grade ? 'Grade ' + s.grade : '';
-  $('#tnx').textContent = s.next ? `${s.next.need} more ${s.next.need === 1 ? 'mark' : 'marks'} for a ${s.next.grade}` : '';
+  $('#tnx').textContent = s.next ? `${s.next.need} more ${s.next.need === 1 ? 'mark' : 'marks'} for ${s.next.grade === '8' ? 'an' : 'a'} ${s.next.grade}` : '';
   const w = $('#sumwarn');
   if (w) w.textContent = !d.quick && pd?.max && s.max && s.max !== pd.max ? `Questions so far add up to ${s.max} marks; this paper is out of ${pd.max}.${s.max < pd.max ? ' Add the rest so your grade is accurate.' : ''}` : '';
 }
@@ -675,7 +675,7 @@ function openPicker(qid) {
   const groups = s.groups || [];
   const here = groups.filter(g => !g.p || !d.paperId || g.p.includes(d.paperId));
   const other = groups.filter(g => !here.includes(g));
-  const recent = recentTopics(s.id), extra = extraTopics(s.id);
+  const recent = [...new Set([...d.questions.filter(x => x !== q && x.topic).map(x => x.topic), ...recentTopics(s.id)])].slice(0, 8), extra = extraTopics(s.id);
   const draw = () => {
     const term = $('#pq').value.trim(), lt = term.toLowerCase();
     const syn = lt.length < 3 ? [] : Object.entries(SPEC.aliases).filter(([k]) => k === lt || (lt.length >= 4 && k.startsWith(lt))).flatMap(([, v]) => v);
@@ -699,8 +699,10 @@ function openPicker(qid) {
     persistDraft();
   };
   $('#pq').addEventListener('input', draw);
-  $('#pq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const b = $('#plist button[data-t]'); if (b) choose(b.dataset.t); } });
-  $('#plist').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (b) choose(b.dataset.t); });
+  // A topic you add yourself is kept with your own topics, so every paper offers it from then on.
+  const pick = b => { if (b.classList.contains('new') && !specTopics(s).concat(extraTopics(s.id)).includes(b.dataset.t)) saveProfile(p => { p.customTopics[s.id] = [...new Set([...(p.customTopics[s.id] || []), b.dataset.t])]; }); choose(b.dataset.t); };
+  $('#pq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const b = $('#plist button[data-t]'); if (b) pick(b); } });
+  $('#plist').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (b) pick(b); });
   draw();
   if (matchMedia('(pointer:fine)').matches) $('#pq').focus();
 }
@@ -1095,10 +1097,10 @@ function drawChart(svg) {
   svg.innerHTML = g;
 }
 const tip = $('#tip');
-function showTip(el, e) { tip.style.whiteSpace = 'pre-line'; tip.textContent = el.dataset.tip; tip.style.opacity = 1; moveTip(e); }
+function showTip(el, e) { tip.style.whiteSpace = 'pre-line'; tip.textContent = el.dataset.tip; tip.removeAttribute('aria-hidden'); tip.style.opacity = 1; moveTip(e); }
 function moveTip(e) { const w = tip.offsetWidth, h = tip.offsetHeight; tip.style.left = Math.min(innerWidth - w - 8, Math.max(8, e.clientX - w / 2)) + 'px'; tip.style.top = Math.max(8, e.clientY - h - 14) + 'px'; }
 let tipT;
-const hideTip = () => { clearTimeout(tipT); tip.style.opacity = 0; };
+const hideTip = () => { clearTimeout(tipT); tip.style.opacity = 0; tip.setAttribute('aria-hidden', 'true'); };
 document.addEventListener('pointerover', e => { const t = e.target.closest?.('[data-tip]'); if (!t) return; showTip(t, e); clearTimeout(tipT); if (e.pointerType === 'touch') tipT = setTimeout(hideTip, 3000); });
 document.addEventListener('pointermove', e => { if (e.pointerType !== 'touch' && tip.style.opacity === '1' && e.target.closest?.('[data-tip]')) moveTip(e); });
 document.addEventListener('pointerout', e => { if (e.pointerType !== 'touch' && e.target.closest?.('[data-tip]')) hideTip(); });
@@ -1291,11 +1293,48 @@ const acts = {
   restore: async () => {
     let d; try { d = JSON.parse($('#restore').value); } catch { return toast("That doesn't look like a backup"); }
     const list = Array.isArray(d?.papers) ? d.papers.filter(p => p && typeof p.id === 'string' && /^[\w-]{1,60}$/.test(p.id) && typeof p.subjectId === 'string') : [];
+    const pr = d?.profile && typeof d.profile === 'object' ? d.profile : {};
+    const subs = (Array.isArray(pr.custom) ? pr.custom : []).map(cleanCustomSubject).filter(Boolean);
+    const days = d?.focus && typeof d.focus === 'object' ? Object.entries(d.focus).filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v.sessions === 'object') : [];
     if (!list.length) return toast('No papers found in that backup');
-    if (!(await ask('Restore papers?', `${plural(list.length, 'paper')} will be added or replaced.`, 'Restore'))) return;
-    try { for (const p of list) await Store.putPaper(clone(p)); toast(`Restored ${plural(list.length, 'paper')}`); $('#restore').value = ''; render(); } catch (e) { saveErr(e); }
+    if (!(await ask('Restore papers?', `${plural(list.length, 'paper')} will be added or replaced${subs.length ? `, with ${plural(subs.length, 'subject')} of your own` : ''}. Targets, topics and focus time you don't have yet are added too.`, 'Restore'))) return;
+    try {
+      // Your own subjects first, so restored papers have somewhere to go. One with the same name as
+      // a subject you already have becomes that subject.
+      const remap = {};
+      const okProfile = await saveProfile(p => {
+        for (const c of subs) {
+          const same = allSubjects().find(x => x.id === c.id || x.name.toLowerCase() === c.name.toLowerCase());
+          if (same) { if (same.id !== c.id) remap[c.id] = same.id; } else p.custom.push(c);
+        }
+        const str = t => typeof t === 'string' ? t.trim().slice(0, 80) : '';
+        for (const [sid, ts] of Object.entries(pr.customTopics || {})) if (/^[\w-]{1,60}$/.test(sid) && Array.isArray(ts)) { const to = remap[sid] || sid; p.customTopics[to] = [...new Set([...(p.customTopics[to] || []), ...ts.map(str).filter(Boolean)])].slice(0, 300); }
+        for (const [sid, g] of Object.entries(pr.targets || {})) { const to = remap[sid] || sid; if (GRADES.includes(g) && !p.targets[to]) p.targets[to] = g; }
+        for (const [k, b] of Object.entries(pr.bank || {})) if (!p.bank[k] && b && typeof b === 'object') { const v = Object.fromEntries(Object.entries(b).filter(([g, n]) => GRADES.includes(g) && Number.isFinite(n))); if (Object.keys(v).length) p.bank[k] = v; }
+        if (!p.examDate && typeof pr.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(pr.examDate)) p.examDate = pr.examDate;
+        if (!p.hours && Number.isFinite(+pr.hours) && +pr.hours > 0) p.hours = String(Math.min(24, +pr.hours));
+      });
+      if (!okProfile) return;
+      for (const p of list) { const c = clone(p); if (remap[c.subjectId]) c.subjectId = remap[c.subjectId]; await Store.putPaper(c); }
+      let n = 0;
+      for (const [date, doc] of days) for (const [id, x] of Object.entries(doc.sessions)) {
+        if (!/^[\w-]{1,40}$/.test(id) || !x || !Number.isFinite(x.mins) || x.mins <= 0 || x.mins > 600 || S.focus.get(date)?.sessions?.[id]) continue;
+        await Store.addSession(Object.assign({}, x, { id, date, mins: x.mins })); n++;
+      }
+      toast(`Restored ${plural(list.length, 'paper')}${subs.length ? ` and ${plural(subs.length, 'subject')}` : ''}${n ? `, plus ${plural(n, 'focus session')}` : ''}`); $('#restore').value = ''; render();
+    } catch (e) { saveErr(e); }
   }
 };
+// A subject of your own from a backup, keeping only the fields the tracker uses.
+function cleanCustomSubject(x) {
+  if (!x || typeof x.id !== 'string' || !/^c_[\w-]{1,40}$/.test(x.id) || typeof x.name !== 'string' || !x.name.trim()) return null;
+  const str = (v, n) => typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, n) : '';
+  const int = (v, hi) => Number.isFinite(v) && v > 0 ? Math.min(hi, Math.round(v)) : null;
+  const papers = (Array.isArray(x.papers) ? x.papers : []).filter(p => p && typeof p.id === 'string' && /^[\w-]{1,20}$/.test(p.id)).slice(0, 12)
+    .map(p => ({ id: p.id, name: str(p.name, 60) || 'Paper', max: int(p.max, 999), mins: int(p.mins, 600) }));
+  const topics = [...new Set((Array.isArray(x.groups) ? x.groups : []).flatMap(g => Array.isArray(g?.topics) ? g.topics : []).map(t => str(t, 80)).filter(Boolean))].slice(0, 300);
+  return { id: x.id, name: str(x.name, 60), board: str(x.board, 30), code: str(x.code, 20), tier: '', papers: papers.length ? papers : [{ id: 'p1', name: 'Paper 1', max: null, mins: null }], groups: topics.length ? [{ name: 'Topics', topics }] : [] };
+}
 function bankKey(p) { return [p.subjectId, p.paperId, p.year, p.month].join('|'); }
 function fillBounds() {
   const d = S.draft;
