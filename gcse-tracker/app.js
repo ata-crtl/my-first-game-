@@ -1390,19 +1390,23 @@ ${[0, 1, 2, 3].map(i => `<path class="cyc${i < done ? ' on' : ''}" d="M${C - 33 
 </svg>`;
 }
 function windowSvg() {
-  const cloud = '<path d="M0 40 C0 26 16 20 26 25 C30 9 56 7 64 21 C72 11 94 15 94 31 C106 31 110 44 98 48 H6 C0 48 0 44 0 40Z" fill="#fbf8f0" stroke="#5a4a3a" stroke-width=".8"/><path d="M14 40 C24 36 34 38 40 42 M56 36 C66 33 76 35 84 40" fill="none" stroke="#8b7558" stroke-width=".6"/>';
-  const motes = [[330, 360, 0], [362, 420, 1.5], [300, 470, 3], [390, 520, 4.5], [346, 560, 6], [410, 450, 2.2], [280, 400, 5.2], [372, 330, 7]].map(([x, y, d]) => `<circle class="mote" cx="${x}" cy="${y}" r="${(1.3 + (x % 3) * .5).toFixed(1)}" fill="#d9b25e" style="animation-delay:-${d}s"/>`).join('');
+  const cloud = '<path d="M0 40 C0 26 16 20 26 25 C30 9 56 7 64 21 C72 11 94 15 94 31 C106 31 110 44 98 48 H6 C0 48 0 44 0 40Z" fill="#2b3442" stroke="#6b7a92" stroke-width=".8"/><path d="M14 40 C24 36 34 38 40 42 M56 36 C66 33 76 35 84 40" fill="none" stroke="#56647a" stroke-width=".6"/><path d="M26 25 C30 13 50 9 60 18" fill="none" stroke="#c9d3e3" stroke-opacity=".5" stroke-width="1"/>';
+  const stars = [[120, 150, 1.4, 0], [180, 230, 1, 1.2], [240, 120, 1.6, .5], [520, 140, 1.2, 2], [470, 260, 1, 1.6], [150, 330, 1.2, 2.6], [510, 360, 1.4, .8], [210, 400, 1, 3], [360, 260, 1, 2.2], [450, 410, 1.1, 1]].map(([x, y, r, d]) => `<circle class="twk" cx="${x}" cy="${y}" r="${r}" fill="#f4ecd2" style="animation-delay:-${d}s"/>`).join('');
+  const lit = [[126, 600], [158, 626], [196, 588], [206, 626], [258, 560], [266, 590], [312, 578], [318, 612], [346, 606], [404, 618], [440, 590], [452, 622], [484, 596], [500, 630]].map(([x, y]) => `<rect x="${x}" y="${y}" width="5" height="7" fill="#e9c46a" opacity=".9"/>`).join('');
+  const motes = [[330, 360, 0], [362, 420, 1.5], [300, 470, 3], [390, 520, 4.5], [346, 560, 6], [410, 450, 2.2], [280, 400, 5.2], [372, 330, 7]].map(([x, y, d]) => `<circle class="mote" cx="${x}" cy="${y}" r="${(1.3 + (x % 3) * .5).toFixed(1)}" fill="#cfdaeb" style="animation-delay:-${d}s"/>`).join('');
   return `<svg class="window" viewBox="0 0 600 700" aria-hidden="true" focusable="false">
 <defs><clipPath id="wclip"><path d="M70 690 V300 A230 230 0 0 1 530 300 V690Z"/></clipPath>
-<linearGradient id="wsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dfe3dc"/><stop offset=".7" stop-color="#f1ead8"/><stop offset="1" stop-color="#e8dcc0"/></linearGradient>
-<linearGradient id="wbeam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d38a" stop-opacity=".55"/><stop offset="1" stop-color="#f3d38a" stop-opacity="0"/></linearGradient>
-<pattern id="whx" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(60)"><line x1="0" y1="0" x2="0" y2="3" stroke="#5a4a3a" stroke-width=".55"/></pattern></defs>
-<g clip-path="url(#wclip)"><rect width="600" height="700" fill="url(#wsky)"/>
+<linearGradient id="wsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d131c"/><stop offset=".62" stop-color="#1c2633"/><stop offset="1" stop-color="#3a3a38"/></linearGradient>
+<linearGradient id="wbeam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfdaeb" stop-opacity=".28"/><stop offset="1" stop-color="#cfdaeb" stop-opacity="0"/></linearGradient>
+<radialGradient id="mglow"><stop offset="0" stop-color="#f4ecd2" stop-opacity=".55"/><stop offset="1" stop-color="#f4ecd2" stop-opacity="0"/></radialGradient>
+<pattern id="whx" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(60)"><line x1="0" y1="0" x2="0" y2="3" stroke="#2a3442" stroke-width=".55"/></pattern></defs>
+<g clip-path="url(#wclip)"><rect width="600" height="700" fill="url(#wsky)"/>${stars}
+<circle cx="440" cy="170" r="90" fill="url(#mglow)"/><circle cx="440" cy="170" r="32" fill="#f2ead2"/><circle cx="430" cy="160" r="6" fill="#ddd2b4"/><circle cx="450" cy="182" r="4.5" fill="#ddd2b4"/><circle cx="446" cy="156" r="3" fill="#ddd2b4"/>
 <g transform="translate(0 110)"><g class="cloud">${cloud}</g></g><g transform="translate(0 210) scale(.8)"><g class="cloud c2">${cloud}</g></g><g transform="translate(0 60) scale(.65)"><g class="cloud c3">${cloud}</g></g>
-<path d="M70 690 V610 H108 V588 H114 V566 H122 V588 H150 V616 H188 V574 L204 548 L220 574 V614 H248 V524 L262 452 L276 524 V600 H300 V566 H338 V594 H356 V544 H364 V504 L376 486 L388 504 V544 H396 V604 H430 V578 H468 V560 H476 V578 H530 V690Z" fill="#e4d9c1"/>
-<path d="M70 690 V610 H108 V588 H114 V566 H122 V588 H150 V616 H188 V574 L204 548 L220 574 V614 H248 V524 L262 452 L276 524 V600 H300 V566 H338 V594 H356 V544 H364 V504 L376 486 L388 504 V544 H396 V604 H430 V578 H468 V560 H476 V578 H530 V690Z" fill="url(#whx)" stroke="#5a4a3a" stroke-width=".8"/>
-<circle cx="376" cy="522" r="8" fill="#fbf6ea" stroke="#5a4a3a" stroke-width=".8"/><path d="M376 522 V516 M376 522 L380 524" stroke="#5a4a3a" stroke-width=".8"/>
-<path d="M150 0 L450 0 L600 700 L0 700Z" fill="url(#wbeam)" opacity=".7"/>${motes}</g>
+<path d="M70 690 V610 H108 V588 H114 V566 H122 V588 H150 V616 H188 V574 L204 548 L220 574 V614 H248 V524 L262 452 L276 524 V600 H300 V566 H338 V594 H356 V544 H364 V504 L376 486 L388 504 V544 H396 V604 H430 V578 H468 V560 H476 V578 H530 V690Z" fill="#121821"/>
+<path d="M70 690 V610 H108 V588 H114 V566 H122 V588 H150 V616 H188 V574 L204 548 L220 574 V614 H248 V524 L262 452 L276 524 V600 H300 V566 H338 V594 H356 V544 H364 V504 L376 486 L388 504 V544 H396 V604 H430 V578 H468 V560 H476 V578 H530 V690Z" fill="url(#whx)" stroke="#3b4656" stroke-width=".8"/>${lit}
+<circle cx="376" cy="522" r="12" fill="#f3e3a6" opacity=".25"/><circle cx="376" cy="522" r="8" fill="#f3e3a6" stroke="#5a4a3a" stroke-width=".8"/><path d="M376 522 V516 M376 522 L380 524" stroke="#3a2c22" stroke-width=".9"/>
+<path d="M300 140 L560 140 L600 700 L120 700Z" fill="url(#wbeam)"/>${motes}</g>
 <path d="M70 690 V300 A230 230 0 0 1 530 300 V690" fill="none" stroke="#5b3a22" stroke-width="16"/><path d="M58 690 V300 A242 242 0 0 1 542 300 V690" fill="none" stroke="#2a211b" stroke-width="1"/><path d="M78 690 V300 A222 222 0 0 1 522 300 V690" fill="none" stroke="#2a211b" stroke-width=".8"/>
 <path d="M300 70 V690 M70 300 H530 M70 500 H530" stroke="#5b3a22" stroke-width="8"/><path d="M185 92 V690 M415 92 V690 M70 400 H530 M70 600 H530" stroke="#5b3a22" stroke-width="2.4"/>
 <path d="M40 690 H560 V706 H40Z" fill="#5b3a22" stroke="#2a211b"/>
