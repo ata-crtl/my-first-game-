@@ -266,6 +266,11 @@ const server = http.createServer((req, res) => {
     if (!e.status) console.error(e);
   });
 });
+server.on('error', e => {
+  if (e.code === 'EADDRINUSE') console.error(`\n  Port ${PORT} is already in use: the tracker is probably running in another terminal.\n  Use that one (to share it publicly, run ./start.sh --public), or stop it there with Ctrl+C.\n`);
+  else console.error(e);
+  process.exit(1);
+});
 server.listen(PORT, HOST, () => {
   console.log(`\n  GCSE paper tracker is running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   console.log(`  Invite code for new accounts: ${config.invite}`);

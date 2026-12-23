@@ -50,15 +50,21 @@ can use it without a Claude account. Everyone gets their own login and their own
 
 ## Share it with friends
 
-Install Cloudflare's free tunnel tool once (Debian/Ubuntu on a 64-bit Intel/AMD laptop; on an
-ARM laptop use `cloudflared-linux-arm64.deb`):
+```bash
+./start.sh --public
+```
+
+The first time, this downloads Cloudflare's free tunnel tool into `bin/` (no `sudo` needed).
+It then prints a `https://….trycloudflare.com` address: send that and the invite code to your
+testers. The address changes each time you start it. If the tracker is already running in
+another terminal, `--public` just adds the link to it.
+
+To install the tunnel tool system-wide instead (Debian/Ubuntu, Intel/AMD; on ARM use
+`cloudflared-linux-arm64.deb`):
 
 ```bash
 curl -L -o cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb && sudo dpkg -i cloudflared.deb
 ```
-
-Then start it with `./start.sh --public` and send friends the `https://….trycloudflare.com`
-address it prints, plus the invite code. The address changes each time you start it.
 
 Friends who want the Claude features get an API key at https://console.anthropic.com (add
 some credit under Billing, then create a key under API keys) and paste it into
