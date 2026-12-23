@@ -45,6 +45,20 @@ const subjects = () => allSubjects().filter(s => !S.profile.hidden.includes(s.id
 const subj = id => allSubjects().find(s => s.id === id);
 const subjColor = id => { const i = allSubjects().findIndex(s => s.id === id); return i >= 0 && i < 8 ? `var(--s${i + 1})` : 'var(--mut)'; };
 const dot = id => `<i class="dot" style="background:${subjColor(id)}"></i>`;
+// Hand-drawn emblems for the subject cards: stroke in ink, filled in the subject's colour.
+const EMB = {
+  maths: '<path class="f" d="M4 19.5 12 5l8 14.5Z"/><circle cx="12" cy="14.6" r="3.6"/><path d="M3 19.5h18"/>',
+  biology: '<path class="f" d="M5 19c0-8.5 5-13.5 14.5-14.5C19 13.5 14 18.5 5 19Z"/><path d="M5 19 14 10M9.5 14.5H13M11.5 12.5 11.4 9"/>',
+  chemistry: '<path class="f" d="M7 15.5h10l2.2 3.7A1.3 1.3 0 0 1 18 21H6a1.3 1.3 0 0 1-1.2-1.8Z"/><path d="M9 3h6M10 3v6.2L4.8 19.2A1.3 1.3 0 0 0 6 21h12a1.3 1.3 0 0 0 1.2-1.8L14 9.2V3"/><circle cx="12" cy="12.5" r=".9"/><circle cx="13.6" cy="10" r=".6"/>',
+  physics: '<circle class="f" cx="12" cy="12" r="5.6"/><ellipse cx="12" cy="12" rx="10.4" ry="3.4" transform="rotate(-22 12 12)"/><circle cx="19.5" cy="5.5" r=".9"/>',
+  englang: '<path class="f" d="M20 3.5C12.5 4.5 8.5 9 7.5 16c6-.8 10.6-5 12.5-12.5Z"/><path d="M20 3.5C13 7.5 9.5 12 6 20.5M10.5 12.5h4"/>',
+  englit: '<path class="f" d="M3 5.5c3.2-1.2 6.2-1 9 1.3 2.8-2.3 5.8-2.5 9-1.3v13c-3.2-1.2-6.2-1-9 1.3-2.8-2.3-5.8-2.5-9-1.3Z"/><path d="M12 6.8v13M5.5 9.5c1.6-.4 3-.2 4 .5M5.5 12.5c1.6-.4 3-.2 4 .5"/>',
+  business: '<path class="f" d="M4 20V14h3.5v6ZM10 20v-9h3.5v9ZM16 20V8h3.5v12Z"/><path d="M3 20.5h18M4.5 10.5 10 6l3.5 2.5L19.5 3.5M16.5 3.5h3v3"/>',
+  cs: '<rect class="f" x="4.5" y="8" width="15" height="11" rx="3.5"/><path d="M12 4.6V8M9 19v2M15 19v2M2.5 12.5v3M21.5 12.5v3M10 15.6h4"/><circle cx="12" cy="3.6" r="1.1"/><circle cx="9.4" cy="12.4" r="1.3"/><circle cx="14.6" cy="12.4" r="1.3"/>',
+  _: '<path class="f" d="M12 2.5c.8 5.5 3.4 8.2 9 9.5-5.6 1.3-8.2 4-9 9.5-.8-5.5-3.4-8.2-9-9.5 5.6-1.3 8.2-4 9-9.5Z"/>'
+};
+const emblem = id => `<span class="emb" style="--c:${subjColor(id)}"><svg viewBox="0 0 24 24" aria-hidden="true">${EMB[id] || EMB._}</svg></span>`;
+
 const paperDef = p => subj(p.subjectId)?.papers.find(x => x.id === p.paperId);
 const paperName = p => paperDef(p)?.name || p.paperName || 'Paper';
 const shortPaper = p => paperName(p).split(':')[0];
@@ -393,7 +407,7 @@ function vOverview() {
       <a class="btn pri" href="#log">Log your first paper</a>${resume}${mig}
     </div></section>
     <section class="section"><div class="wrap"><div class="sechead"><h2>Your subjects</h2><p class="mut">Set target grades and add topics in <a href="#subjects">Subjects</a>.</p></div>
-      <div class="cards">${subjects().map(s => `<a class="card" href="#log" data-act="logsubj" data-s="${esc(s.id)}"><div class="row">${dot(s.id)}<h3>${esc(s.name)}</h3></div><span class="mut sm">${esc(subjCode(s))} · ${plural(s.papers.length, 'paper')} · ${specTopics(s).length} topics</span></a>`).join('')}</div>
+      <div class="cards">${subjects().map(s => `<a class="card" href="#log" data-act="logsubj" data-s="${esc(s.id)}"><div class="row">${emblem(s.id)}<h3>${esc(s.name)}</h3></div><span class="mut sm">${esc(subjCode(s))} · ${plural(s.papers.length, 'paper')} · ${specTopics(s).length} topics</span></a>`).join('')}</div>
     </div></section>`;
   }
   const weak = weakest('all');
@@ -410,7 +424,7 @@ function vOverview() {
     const sm = subjectSummary(s.id); const w = weakest(s.id).filter(o => o.topic !== 'Untagged')[0];
     const tg = S.profile.targets[s.id];
     return `<button class="card" data-act="gotoTopics" data-s="${esc(s.id)}">
-      <div class="row">${dot(s.id)}<h3>${esc(s.name)}</h3>${sm.latestGrade ? gradeHtml(sm.latestGrade, 'sm') : ''}</div>
+      <div class="row">${emblem(s.id)}<h3>${esc(s.name)}</h3>${sm.latestGrade ? gradeHtml(sm.latestGrade, 'sm') : ''}</div>
       <span class="sm">${sm.n ? `${plural(sm.n, 'paper')} · last 3 avg <b>${sm.avg}%</b>` : '<span class="mut">No papers yet</span>'}${tg ? ` · target <b>${esc(tg)}</b>` : ''}</span>
       ${sm.n >= 2 ? spark(sm.list.map(x => x.s.pct), s.id) : ''}
       ${w ? `<span class="sm">Weakest: <b>${esc(w.topic)}</b> (${w.pct}%)</span>` : ''}
@@ -426,10 +440,10 @@ function vOverview() {
         <div class="fig"><b>${dte != null && dte >= 0 ? dte : '–'}</b><span>${dte != null && dte >= 0 ? 'days to first exam' : '<a href="#plan">set exam date</a>'}</span></div>
       </div></div>${resume}${mig}
   </div></section>
-  ${list.length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Fix these first</h2><p class="mut">Ranked by marks lost across every paper. Blue is marks scored, red is marks lost.</p><a class="link" href="#topics">All topics</a></div>
+  ${list.length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Fix these first</h2><p class="mut">Ranked by marks lost across every paper. Teal is marks scored, coral is marks lost.</p><a class="link" href="#topics">All topics</a></div>
     <div class="fix">${list.map((o, i) => fixRow(o, i)).join('')}</div></div></section>` : ''}
   ${Object.keys(acc).length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Why you lose marks</h2></div><p class="insight">${esc(reasonInsight(acc, ''))}</p>${tallBar(acc)}</div></section>` : ''}
-  <section class="section"><div class="wrap"><div class="sechead"><h2>Subjects</h2><p class="mut">Latest grade circled in red where you've added grade boundaries.</p></div><div class="cards">${cards}</div></div></section>`;
+  <section class="section"><div class="wrap"><div class="sechead"><h2>Subjects</h2><p class="mut">Latest grade stamped as a wax seal where you've added grade boundaries.</p></div><div class="cards">${cards}</div></div></section>`;
 }
 function fixRow(o, i) {
   return `<div class="fixrow"><span class="rk">${i + 1}</span><span class="t">${esc(o.topic)}</span>
@@ -497,7 +511,7 @@ function vEditor() {
     </details>
     <label class="f">Notes on this paper<textarea data-d="notes" placeholder="e.g. Rushed the last section; calculator ran out of battery">${esc(d.notes)}</textarea></label>` : '<p class="mut">Choose a subject to start.</p>'}
   </div>
-  <div class="totals"><div class="wrap"><span class="sc num" id="tsc">–</span><span id="tpc"></span><span class="gr" id="tgr"></span><span class="sm" id="tnx"></span><button type="button" class="btn" data-act="save" ${s ? '' : 'disabled'}>Save paper</button><button type="button" class="link" style="color:var(--hl)" data-act="discard">${d.id ? 'Cancel' : 'Discard'}</button></div></div>`;
+  <div class="totals"><div class="wrap"><span class="sc num" id="tsc">–</span><span id="tpc"></span><span class="gr" id="tgr"></span><span class="sm" id="tnx"></span><button type="button" class="btn" data-act="save" ${s ? '' : 'disabled'}>Save paper</button><button type="button" class="link" data-act="discard">${d.id ? 'Cancel' : 'Discard'}</button></div></div>`;
 }
 function marksHtml(d, pd) {
   if (!d.paperId) return '<p class="mut">Choose which paper.</p>';
@@ -956,7 +970,7 @@ function vPlan() {
 function vSubjects() {
   return `<section class="band"><div class="wrap"><h1>Subjects</h1><p class="lede">Set target grades, add your own topics, hide subjects you've dropped or add new ones. Topic lists come from each board's specification.</p></div></section>
   <section class="section"><div class="wrap"><div class="cards">${allSubjects().map(s => { const hid = S.profile.hidden.includes(s.id); const ex = extraTopics(s.id);
-    return `<div class="card" style="cursor:default" data-s="${esc(s.id)}"><div class="row">${dot(s.id)}<h3>${esc(s.name)}</h3>${hid ? '<span class="tag">Hidden</span>' : ''}</div>
+    return `<div class="card" style="cursor:default" data-s="${esc(s.id)}"><div class="row">${emblem(s.id)}<h3>${esc(s.name)}</h3>${hid ? '<span class="tag">Hidden</span>' : ''}</div>
       <span class="sm mut">${esc(subjCode(s))}</span>
       <ul class="sm" style="margin:0;padding-left:18px">${s.papers.map(p => `<li>${esc(p.name)}${p.max ? ` – ${p.max} marks` : ''}${p.mins ? `, ${p.mins} min` : ''}</li>`).join('')}</ul>
       <label class="f">Target grade<select data-target="${esc(s.id)}"><option value="">Not set</option>${GRADES.map(g => `<option ${S.profile.targets[s.id] === g ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
