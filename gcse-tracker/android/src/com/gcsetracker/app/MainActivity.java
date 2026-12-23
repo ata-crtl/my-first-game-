@@ -16,7 +16,7 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
     static final String TRACKER = "https://claude.ai/artifact/28AjAcgrDbmTdZ3udMn5Kn";
     static final String CHROME = "com.android.chrome";
-    static final int YELLOW = 0xFFFFE14F;
+    static final int OXBLOOD = 0xFF7A1F24;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
         Bundle session = new Bundle();
         session.putBinder("android.support.customtabs.extra.SESSION", null);
         i.putExtras(session);
-        i.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", YELLOW);
+        i.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", OXBLOOD);
         i.putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1);
         i.putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true);
         i.putExtra("androidx.browser.customtabs.extra.SHARE_STATE", 2);

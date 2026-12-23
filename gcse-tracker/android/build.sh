@@ -14,7 +14,7 @@ OUT=build
 rm -rf "$OUT" && mkdir -p "$OUT/gen" "$OUT/classes"
 aapt package -f -m -J "$OUT/gen" -M AndroidManifest.xml -S res -I "$JAR" \
   --min-sdk-version 24 --target-sdk-version 35 \
-  --version-code "${VERSION_CODE:-1}" --version-name "${VERSION_NAME:-1.0}" \
+  --version-code "${VERSION_CODE:-2}" --version-name "${VERSION_NAME:-1.1}" \
   -F "$OUT/unsigned.apk"
 javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR" -d "$OUT/classes" \
   $(find src "$OUT/gen" -name '*.java')
