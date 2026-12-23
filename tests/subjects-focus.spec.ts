@@ -105,7 +105,11 @@ test.describe('Focus timer and study streak', () => {
   test('the streak grows day by day and resets after a missed day', async ({ page }) => {
     await page.clock.install({ time: new Date('2026-12-20T18:00:00') });
     await open(page);
-    await expect(page.locator('.streakb')).toBeHidden();
+    // Visible from day one, so you know it's there.
+    await expect(page.locator('#streakb')).toBeVisible();
+    await expect(page.locator('#streakb b')).toHaveText('0');
+    await expect(page.locator('.streakcard')).toContainText('No study streak yet');
+    await expect(page.locator('.streakcard .sdays li')).toHaveCount(7);
     const logOne = async () => {
       await startPaper(page, 'Maths', 'Paper 4');
       await fillQuestion(page, 0, { got: 1, max: 2 });
@@ -118,12 +122,17 @@ test.describe('Focus timer and study streak', () => {
     await expect(page.locator('#streakb')).toHaveClass(/cold/);
     await logOne();
     await go(page, 'overview');
-    await expect(page.locator('.streakline')).toContainText('2 days study streak');
-    await expect(page.locator('.streakline')).toContainText('done for today');
+    await expect(page.locator('.streakcard')).toContainText('2 days study streak');
+    await expect(page.locator('.streakcard')).toContainText('Done for today');
+    await expect(page.locator('.streakcard .sdays li.on')).toHaveCount(2);
+    await expect(page.locator('.streakcard .sdays li.today')).toHaveClass(/on/);
     await page.clock.setSystemTime(new Date('2026-12-23T18:00:00'));
     await go(page, 'papers');
     await go(page, 'overview');
-    await expect(page.locator('.streakline')).toContainText('Start a study streak');
-    await expect(page.locator('#streakb')).toBeHidden();
+    await expect(page.locator('.streakcard')).toContainText('No study streak yet');
+    await expect(page.locator('.streakcard')).toContainText('best 2');
+    await expect(page.locator('#streakb b')).toHaveText('0');
+    await go(page, 'focus');
+    await expect(page.locator('.stats4')).toContainText('0day study streak');
   });
 });

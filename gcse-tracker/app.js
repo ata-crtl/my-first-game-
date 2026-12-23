@@ -406,21 +406,25 @@ function studyStreak() {
   let cur = 0; while (days.has(dayKey(d))) { cur++; d.setDate(d.getDate() - 1); }
   let best = 0, run = 0, prev = null;
   for (const k of [...days].sort()) { const t = new Date(k + 'T12:00:00'); run = prev && t - prev < 1.5 * 864e5 ? run + 1 : 1; best = Math.max(best, run); prev = t; }
-  return { cur, best: Math.max(best, cur), today };
+  return { cur, best: Math.max(best, cur), today, days };
 }
 const FLAME = '<svg viewBox="0 0 16 22" aria-hidden="true"><path d="M8 1c1.6 4 5.2 6.2 5.2 11.2A5.2 5.2 0 0 1 2.8 12.2c0-3 1.9-4.6 2.2-7.2 1.5 1.3 2 2.7 2 4.2.9-1.7 1.3-4.8 1-8.2Z" fill="currentColor"/></svg>';
-function streakLine() {
-  const st = studyStreak();
-  if (!st.cur) return `<p class="streakline">${FLAME}<span>Start a study streak: log a paper or finish a focus session today.</span></p>`;
-  return `<p class="streakline${st.today ? '' : ' cold'}">${FLAME}<span><b>${plural(st.cur, 'day')} study streak</b>${st.best > st.cur ? ` · best ${st.best}` : ''} · ${st.today ? 'done for today' : 'log a paper or do a focus session today to keep it going'}</span></p>`;
+// The study streak: your run of days, your best, and the last seven days as dots.
+function streakCard() {
+  const st = studyStreak(), wk = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); wk.push({ k: dayKey(d), on: st.days.has(dayKey(d)), today: i === 0, name: d.toLocaleDateString('en-GB', { weekday: 'long' }) }); }
+  const head = st.cur ? `${plural(st.cur, 'day')} study streak` : 'No study streak yet';
+  const sub = st.cur ? `${st.today ? 'Done for today' : 'Study today to keep it going'}${st.best > st.cur ? ` · best ${st.best}` : ''}` : `Log a paper or finish a focus session today to start one${st.best ? ` · best ${st.best}` : ''}`;
+  return `<div class="streakcard${st.today ? '' : ' cold'}" role="group" aria-label="${esc(head)}. ${esc(sub)}.">${FLAME}<div class="st"><b>${head}</b><span>${sub}</span></div>
+    <ol class="sdays">${wk.map(d => `<li class="${d.on ? 'on' : ''}${d.today ? ' today' : ''}" title="${esc(d.name)}${d.on ? ' – studied' : ''}"><span>${d.name[0]}</span></li>`).join('')}</ol></div>`;
 }
 function updateStreak() {
   const h = $('claude-header'); if (!h || !S.ready) return;
   let b = $('#streakb');
   if (!b) { h.insertAdjacentHTML('afterbegin', '<a class="streakb" id="streakb" href="#overview" hidden></a>'); b = $('#streakb'); }
   const st = studyStreak();
-  b.hidden = !st.cur; b.classList.toggle('cold', !st.today);
-  b.title = st.today ? `${plural(st.cur, 'day')} study streak – done for today` : `${plural(st.cur, 'day')} study streak – study today to keep it`;
+  b.hidden = false; b.classList.toggle('cold', !st.today);
+  b.title = !st.cur ? 'No study streak yet – log a paper or do a focus session today' : st.today ? `${plural(st.cur, 'day')} study streak – done for today` : `${plural(st.cur, 'day')} study streak – study today to keep it`;
   b.innerHTML = `${FLAME}<b>${st.cur}</b><span>day streak</span>`;
 }
 function updateTabs() {
@@ -454,7 +458,7 @@ function vOverview() {
   if (!papers.length) {
     return `<section class="band"><div class="wrap">
       <div class="steps"><div><b>I. Mark the paper</b>Use the official mark scheme.</div><div><b>II. Log each question</b>Marks, topic and why you lost marks – about 3 minutes.</div><div><b>III. Fix the right things</b>${SELF && !S.sample ? 'Weak topics, mistake patterns and your redo list.' : 'Weak topics, redo list and a revision plan from Claude.'}</div></div>
-      <a class="btn pri" href="#log">Log your first paper</a>${resume}${mig}
+      <a class="btn pri" href="#log">Log your first paper</a>${streakCard()}${resume}${mig}
     </div></section>
     <section class="section"><div class="wrap"><div class="sechead"><h2>Your subjects</h2><p class="mut">Set target grades and add topics in <a href="#subjects">Subjects</a>.</p></div>
       <div class="cards">${subjects().map(s => `<a class="card" href="#log" data-act="logsubj" data-s="${esc(s.id)}"><div class="row">${emblem(s.id)}<h3>${esc(s.name)}</h3></div><span class="mut sm">${esc(subjCode(s))} · ${plural(s.papers.length, 'paper')} · ${specTopics(s).length} topics</span></a>`).join('')}</div>
@@ -482,7 +486,7 @@ function vOverview() {
   }).join('');
   return `<section class="band"><div class="wrap">
     <div class="hero"><div><p class="sm mut">What needs improving most</p><h1>${title}</h1><p class="lede">${lede}</p>
-      <div class="chips" style="margin-top:16px"><a class="btn pri" href="#log">Log a paper</a>${top && S.sample ? `<button class="btn" data-act="practise" data-k="${esc(top.key)}">Practise it with Claude</button>` : ''}</div>${streakLine()}</div>
+      <div class="chips" style="margin-top:16px"><a class="btn pri" href="#log">Log a paper</a>${top && S.sample ? `<button class="btn" data-act="practise" data-k="${esc(top.key)}">Practise it with Claude</button>` : ''}</div>${streakCard()}</div>
       <div class="figs">
         <div class="fig"><b>${papers.length}</b><span>papers logged</span></div>
         <div class="fig"><b>${avg ?? '–'}${avg != null ? '%' : ''}</b><span>average, last ${Math.min(5, last5.length)}</span></div>
@@ -1532,7 +1536,7 @@ function vFocus() {
   </div>${deskHtml()}</section>
   <section class="section"><div class="wrap">
     <div class="sechead"><h2>Your focus time</h2><p class="mut">Focus sessions and timed papers, synced across your devices.</p></div>
-    <div class="stats4"><div class="stat"><b>${st.today}</b><span>minutes today</span></div><div class="stat"><b>${st.weekTotal}</b><span>minutes this week</span></div><div class="stat"><b>${st.streak}</b><span>${st.streak === 1 ? 'day' : 'days'} in a row</span></div><div class="stat"><b>${st.list.length}</b><span>sessions today</span></div></div>
+    <div class="stats4"><div class="stat"><b>${st.today}</b><span>minutes today</span></div><div class="stat"><b>${st.weekTotal}</b><span>minutes this week</span></div><div class="stat"><b>${studyStreak().cur}</b><span>day study streak</span></div><div class="stat"><b>${st.list.length}</b><span>sessions today</span></div></div>
     <div class="wk" role="img" aria-label="Focus minutes per day this week: ${esc(st.week.map(w => w.d.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ' + w.m).join(', '))}">${st.week.map((w, i) => `<div class="${i === 6 ? 'today' : ''}" data-tip="${esc(w.d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) + '\n' + w.m + ' min')}"><span class="xs num">${w.m || ''}</span><i style="height:${(w.m / maxW * 100).toFixed(1)}%"></i></div>`).join('')}</div>
     <div class="wkl">${st.week.map((w, i) => `<span${i === 6 ? ' style="color:var(--ink);font-weight:700"' : ''}>${i === 6 ? 'Today' : esc(w.d.toLocaleDateString('en-GB', { weekday: 'short' }))}</span>`).join('')}</div>
     ${subRows.length ? `<h3 style="margin:28px 0 8px">This week by subject</h3>${subRows.map(([sid, m]) => `<div class="hbar"><span>${sid ? dot(sid) + ' ' + esc(subj(sid)?.name || 'Other') : 'No subject'}</span><div class="tr"><i style="width:${(m / maxS * 100).toFixed(1)}%;background:${sid ? subjColor(sid) : 'var(--axis)'}"></i><span class="sm num">${Math.round(m)} min</span></div></div>`).join('')}` : ''}

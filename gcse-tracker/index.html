@@ -397,6 +397,16 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 .streakline{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:16px;color:#e8dcc2}
 .streakline svg{width:14px;height:19px;color:#f0c46a;flex:none;filter:drop-shadow(0 0 4px rgba(240,180,80,.5))}
 .streakline.cold svg{color:#a8987c;filter:none}
+.streakcard{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px;padding:12px 16px;max-width:560px;border:1px solid rgba(201,162,90,.55);outline:1px solid rgba(201,162,90,.18);outline-offset:3px;background:linear-gradient(180deg,rgba(255,236,200,.07),rgba(255,236,200,.02))}
+.streakcard>svg{width:22px;height:30px;color:#f0c46a;flex:none;filter:drop-shadow(0 0 6px rgba(240,180,80,.6))}
+.streakcard.cold>svg{color:#a8987c;filter:none}
+.streakcard .st{display:grid;gap:2px;min-width:180px;flex:1}
+.streakcard .st b{font:600 19px var(--hd);color:#f6e7c8;letter-spacing:.01em}
+.streakcard .st span{font:italic 15px var(--bd);color:#c9b996}
+.streakcard .sdays{display:flex;gap:6px;list-style:none;margin:0;padding:0}
+.streakcard .sdays li{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:1px solid rgba(201,162,90,.5);font:600 12px var(--bd);color:#c9b996}
+.streakcard .sdays li.on{background:radial-gradient(circle at 35% 30%,#f6d98c,#c9962f);border-color:#f0c46a;color:#2a1a10;box-shadow:0 0 8px rgba(240,180,80,.45)}
+.streakcard .sdays li.today{outline:1.5px solid #f0c46a;outline-offset:2px}
 @media (max-width:560px){.streakb span{display:none}.qrow.part{margin-left:18px}.qrow.part::before{left:-12px;width:8px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
