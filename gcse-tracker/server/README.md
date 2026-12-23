@@ -73,6 +73,19 @@ computer, never shown again in the browser, and can be removed at any time.
 
 ## Put it on a free server with your own domain
 
+**Quickest way: Google Cloud Shell.** Open your project on the Google Cloud dashboard, click the
+**>_** button at the top (Cloud Shell, already signed in) and run:
+
+```bash
+git clone --depth 1 --branch claude/cool-wozniak-czpbi9 https://github.com/ata-crtl/my-first-game-.git
+bash my-first-game-/gcse-tracker/server/deploy/gcloud-server.sh create
+```
+
+That makes the free server and prints its IP. Point your domain's A record at it, upload
+`tracker-data.tgz` to Cloud Shell (⋮ → Upload) if you're bringing your laptop's data, then run
+`bash my-first-game-/gcse-tracker/server/deploy/gcloud-server.sh install mytracker.co.uk tracker-data.tgz`
+and finally `… gcloud-server.sh claude`. The steps below do the same by hand.
+
 This keeps the tracker online all the time at an address that never changes, such as
 `https://mytracker.co.uk`, with your laptop switched off.
 
