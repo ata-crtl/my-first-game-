@@ -371,6 +371,9 @@ function render() {
   const views = { overview: vOverview, focus: vFocus, log: vEditor, edit: vEditor, paper: vPaper, papers: vPapers, topics: vTopics, redo: vRedo, progress: vProgress, plan: vPlan, subjects: vSubjects };
   v.innerHTML = views[S.route]();
   if (S.route === 'progress' || S.route === 'overview') drawCharts();
+  const night = S.route === 'focus';
+  document.body.classList.toggle('night', night);
+  night ? Scene.start() : Scene.halt();
   paintTimer();
   if ((S.route === 'log' || S.route === 'edit') && S.draft) syncAllRows();
 }
@@ -1178,20 +1181,13 @@ function tComplete(silent) {
   if (m === 'focus' || m === 'paper') { queueSession(T.total / 60, true); if (m === 'focus') T.cycle = (T.cycle || 0) + 1; }
   if (m === 'paper') T.lastPaper = T.paper;
   const msg = m === 'focus' ? 'Focus session done – take a break.' : m === 'paper' ? "Time's up – pens down!" : 'Break over – back to it.';
-  if (!silent) { chime(); notify(msg); toast(msg); }
+  if (!silent) { chime(); notify(msg); toast(msg); Scene.celebrate(); }
   const next = m === 'focus' ? (T.cycle % 4 === 0 ? 'long' : 'short') : m === 'paper' ? 'paper' : 'focus';
   setMode(next);
   if (T.auto && !silent && m !== 'paper') tStart();
   if (S.route === 'focus') render(); else paintTimer();
 }
 function tEarly() { if ((T.mode === 'focus' || T.mode === 'paper') && T.startedAt) queueSession((T.total - tLeft()) / 60, false); }
-function wedge(frac) {
-  const r = 182, c = 200;
-  if (frac <= 0.0005) return '';
-  if (frac >= 0.9995) return `M${c} ${c - r}A${r} ${r} 0 1 1 ${c} ${c + r}A${r} ${r} 0 1 1 ${c} ${c - r}Z`;
-  const a = frac * 2 * Math.PI;
-  return `M${c} ${c}L${c} ${c - r}A${r} ${r} 0 ${frac > 0.5 ? 1 : 0} 1 ${(c + r * Math.sin(a)).toFixed(2)} ${(c - r * Math.cos(a)).toFixed(2)}Z`;
-}
 function headline() {
   if (T.mode === 'paper') { const pk = paperPick(T.paper); return pk ? `${pk.s.name}: ${pk.p.name.split(':')[0]}` : 'Pick a paper to sit'; }
   if (T.mode !== 'focus') return T.running ? 'Breathe. Stretch. Drink some water.' : 'Break time';
@@ -1203,11 +1199,13 @@ function paintTimer() {
   const left = tLeft(), frac = T.total ? left / T.total : 0;
   const clock = $('#fclock');
   if (clock) {
-    $('#fwedge').setAttribute('d', wedge(frac));
-    $('#fhand').setAttribute('transform', `rotate(${(frac * 360).toFixed(2)} 200 200)`);
+    const brk = T.mode === 'short' || T.mode === 'long', a = frac * 2 * Math.PI, dot = $('#fdot');
+    $('#farc').style.strokeDasharray = `${(frac * 1000).toFixed(1)} 1000`;
+    dot.setAttribute('cx', (200 + 146 * Math.sin(a)).toFixed(2)); dot.setAttribute('cy', (200 - 146 * Math.cos(a)).toFixed(2)); dot.style.opacity = frac > .002 ? 1 : 0;
     const tt = $('#ftime'); tt.textContent = fmtT(left); tt.classList.toggle('long', left >= 3600);
-    $('#flbl').textContent = MODE_NAME[T.mode] + (T.running ? '' : T.startedAt ? ' · paused' : '');
-    clock.classList.toggle('brk', T.mode === 'short' || T.mode === 'long');
+    $('#flbl').textContent = T.running && brk ? (Date.now() % 8000 < 4000 ? 'Breathe in' : 'Breathe out') : MODE_NAME[T.mode] + (T.running ? '' : T.startedAt ? ' · paused' : '');
+    clock.classList.toggle('brk', brk); clock.classList.toggle('run', T.running);
+    $('#fband')?.classList.toggle('brk', brk);
     clock.classList.toggle('paused', !T.running && !!T.startedAt);
     const go = $('#tgo'); if (go) go.textContent = T.running ? 'Pause' : T.startedAt ? 'Resume' : 'Start';
     const h = $('#fhead'); if (h) h.textContent = headline();
@@ -1219,12 +1217,21 @@ function paintTimer() {
 function clockSvg() {
   let ticks = '';
   for (let i = 0; i < 60; i++) {
-    const a = i * Math.PI / 30, major = i % 5 === 0, r1 = major ? 144 : 160, r2 = 174;
-    ticks += `<line class="tk" x1="${(200 + r1 * Math.sin(a)).toFixed(1)}" y1="${(200 - r1 * Math.cos(a)).toFixed(1)}" x2="${(200 + r2 * Math.sin(a)).toFixed(1)}" y2="${(200 - r2 * Math.cos(a)).toFixed(1)}" stroke-width="${major ? 5 : 2.4}"/>`;
+    const a = i * Math.PI / 30, major = i % 5 === 0, r1 = major ? 163 : 170, r2 = 178;
+    ticks += `<line class="tk${major ? ' mj' : ''}" x1="${(200 + r1 * Math.sin(a)).toFixed(1)}" y1="${(200 - r1 * Math.cos(a)).toFixed(1)}" x2="${(200 + r2 * Math.sin(a)).toFixed(1)}" y2="${(200 - r2 * Math.cos(a)).toFixed(1)}"/>`;
   }
   const done = (T.cycle || 0) % 4;
-  const cyc = [0, 1, 2, 3].map(i => `<circle class="cyc${i < done ? ' on' : ''}" cx="${170 + i * 20}" cy="146" r="5"/>`).join('');
-  return `<svg id="fclock" viewBox="0 0 400 400" role="img" aria-label="Focus timer clock"><circle class="face" cx="200" cy="200" r="186"/><path class="wedge" id="fwedge" d=""/>${ticks}<circle class="inner" cx="200" cy="200" r="120"/><line class="hand" id="fhand" x1="200" y1="80" x2="200" y2="22"/>${cyc}<text class="time" id="ftime" x="200" y="224" text-anchor="middle">–</text><text class="lbl" id="flbl" x="200" y="258" text-anchor="middle"></text></svg>`;
+  const cyc = [0, 1, 2, 3].map(i => `<circle class="cyc${i < done ? ' on' : ''}" cx="${170 + i * 20}" cy="140" r="4.5"/>`).join('');
+  return `<svg id="fclock" viewBox="0 0 400 400" role="img" aria-label="Focus timer"><defs>
+    <radialGradient id="fface" cx="50%" cy="34%" r="72%"><stop offset="0" stop-color="#1c2944" stop-opacity=".92"/><stop offset="1" stop-color="#070d1b" stop-opacity=".9"/></radialGradient>
+    <radialGradient id="hf"><stop offset=".62" stop-color="#ff9a85" stop-opacity=".22"/><stop offset="1" stop-color="#ff9a85" stop-opacity="0"/></radialGradient>
+    <radialGradient id="hb"><stop offset=".62" stop-color="#79e2d2" stop-opacity=".24"/><stop offset="1" stop-color="#79e2d2" stop-opacity="0"/></radialGradient></defs>
+    <circle class="halo" cx="200" cy="200" r="214" style="animation-delay:${-(Date.now() % 8000) / 1000}s"/>
+    <circle class="face" cx="200" cy="200" r="190" fill="url(#fface)"/>${ticks}
+    <circle class="track" cx="200" cy="200" r="146"/>
+    <circle class="arc" id="farc" cx="200" cy="200" r="146" pathLength="1000" transform="rotate(-90 200 200)"/>
+    <circle class="dot" id="fdot" cx="200" cy="54" r="7"/>${cyc}
+    <text class="time" id="ftime" x="200" y="226" text-anchor="middle">–</text><text class="lbl" id="flbl" x="200" y="262" text-anchor="middle"></text></svg>`;
 }
 function focusStats() {
   const days = new Map();
@@ -1251,7 +1258,7 @@ function vFocus() {
   const maxW = Math.max(30, ...st.week.map(w => w.m));
   const subRows = Object.entries(st.bySub).sort((a, b) => b[1] - a[1]);
   const maxS = Math.max(1, ...subRows.map(x => x[1]));
-  return `<section class="band" id="fband"><div class="wrap focus">
+  return `<section class="scene" id="fband"><div class="wrap focus">
     <div class="clockwrap">${clockSvg()}</div>
     <div class="fctl">
       <p class="sm mut">Focus timer</p>
@@ -1307,6 +1314,126 @@ Object.assign(acts, {
     persistDraft(); T.lastPaper = ''; tSave(); location.hash = 'log';
   }
 });
+
+// ---------- focus scene: a night sea with stars, moonbeams, fish and a jellyfish ----------
+const Scene = (() => {
+  const COLS = ['#ff9a85', '#e9f0ff', '#79e2d2', '#ffd2b0'];
+  const R = (a, b) => a + Math.random() * (b - a);
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const ptr = { x: -1e4, y: -1e4 };
+  let cv = null, g = null, W = 0, H = 0, K = 1, raf = 0, last = 0, t = 0, speed = 1, nextShoot = R(3, 7);
+  let stars = [], fish = [], jellies = [], bubbles = [], shoots = [];
+  addEventListener('pointermove', e => { ptr.x = e.clientX; ptr.y = e.clientY; }, { passive: true });
+  addEventListener('pointerdown', e => { ptr.x = e.clientX; ptr.y = e.clientY; }, { passive: true });
+  addEventListener('resize', () => { if (cv && document.body.classList.contains('night')) { size(); if (!raf) draw(0); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) halt(); else if (document.body.classList.contains('night')) start(); });
+  function spawnFish(anywhere) {
+    const z = R(.3, 1), dir = Math.random() < .5 ? 1 : -1;
+    return { x: anywhere ? R(0, W) : dir > 0 ? -100 : W + 100, y: R(H * .24, H * .95), z, dir, face: dir, v: 9 + 24 * z, s: 14 + 30 * z, ph: R(0, 6.3), col: COLS[Math.floor(Math.random() * COLS.length)], dart: 0, bub: R(2, 8) };
+  }
+  function spawnJelly(anywhere) { return { x: R(W * .08, W * .92), y: anywhere ? R(H * .3, H) : H + 80, z: R(.45, .9), s: R(18, 30), ph: R(0, 6.3) }; }
+  function size() {
+    W = innerWidth; H = innerHeight; K = Math.min(1.35, Math.max(.75, W / 1100));
+    const d = Math.min(1.5, devicePixelRatio || 1);
+    cv.width = Math.round(W * d); cv.height = Math.round(H * d); g.setTransform(d, 0, 0, d, 0, 0);
+    stars = Array.from({ length: Math.min(240, Math.round(W * H / 6500)) }, () => ({ x: R(0, W), y: H * Math.pow(Math.random(), 1.5), r: R(.35, 1.55), z: R(.25, 1), tw: R(0, 6.3), sp: R(.5, 1.7) }));
+    const nf = W < 640 ? 4 : 7;
+    fish = fish.slice(0, nf); while (fish.length < nf) fish.push(spawnFish(true));
+    jellies = jellies.slice(0, W < 640 ? 1 : 2); while (jellies.length < (W < 640 ? 1 : 2)) jellies.push(spawnJelly(true));
+  }
+  function shoot() { const sp = R(420, 680), a = R(2.55, 2.85), life = R(.7, 1.15); shoots.push({ x: R(W * .35, W * 1.05), y: R(0, H * .32), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life, max: life }); }
+  function drawFish(f) {
+    const s = f.s * K, w = Math.sin(f.ph * 2.2) * (.28 + f.dart * .35);
+    g.save(); g.translate(f.x, f.y + Math.sin(f.ph * .7) * 5); g.scale(f.face, 1);
+    g.globalAlpha = .2 + .7 * f.z; g.shadowColor = f.col; g.shadowBlur = 18 * f.z; g.fillStyle = f.col;
+    g.save(); g.translate(-s * .55, 0); g.rotate(w);
+    g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(-s * .35, -s * .12, -s * .64, -s * .44); g.quadraticCurveTo(-s * .47, 0, -s * .64, s * .44); g.quadraticCurveTo(-s * .35, s * .12, 0, 0); g.fill();
+    g.restore();
+    g.beginPath(); g.moveTo(s * .82, 0); g.bezierCurveTo(s * .55, -s * .4, -s * .3, -s * .36, -s * .6, 0); g.bezierCurveTo(-s * .3, s * .36, s * .55, s * .4, s * .82, 0); g.fill();
+    g.beginPath(); g.moveTo(s * .16, -s * .3); g.quadraticCurveTo(-s * .04, -s * .64, -s * .26, -s * .3); g.fill();
+    g.beginPath(); g.moveTo(s * .22, s * .22); g.quadraticCurveTo(s * .06, s * (.5 + w * .25), -s * .08, s * .24); g.fill();
+    g.shadowBlur = 0;
+    g.fillStyle = 'rgba(255,255,255,.38)'; g.beginPath(); g.ellipse(s * .2, -s * .11, s * .32, s * .07, -.08, 0, 6.283); g.fill();
+    g.fillStyle = '#071018'; g.beginPath(); g.arc(s * .56, -s * .07, Math.max(1.1, s * .05), 0, 6.283); g.fill();
+    g.restore();
+  }
+  function drawJelly(j) {
+    const p = .5 + .5 * Math.sin(j.ph), s = j.s * K;
+    g.save(); g.translate(j.x, j.y); g.globalAlpha = .6 * j.z;
+    const gr = g.createRadialGradient(0, -s * .25, s * .1, 0, 0, s);
+    gr.addColorStop(0, 'rgba(226,232,255,.6)'); gr.addColorStop(1, 'rgba(165,185,255,.06)');
+    g.shadowColor = '#b9c6ff'; g.shadowBlur = 22; g.fillStyle = gr;
+    g.beginPath(); g.ellipse(0, 0, s * (.82 + .16 * p), s * (.62 - .14 * p), 0, Math.PI, 0); g.closePath(); g.fill();
+    g.shadowBlur = 0; g.strokeStyle = 'rgba(205,218,255,.38)'; g.lineWidth = 1.1;
+    for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(i * s * .26, 0); for (let k = 1; k <= 7; k++) g.lineTo(i * s * .26 + Math.sin(j.ph * 1.2 + k * .8 + i) * s * .12, k * s * .3); g.stroke(); }
+    g.restore();
+  }
+  function draw(dt) {
+    g.clearRect(0, 0, W, H);
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 3; i++) {
+      const x = W * (.16 + i * .24) + Math.sin(t * .12 + i * 2.1) * 50;
+      const gr = g.createLinearGradient(x, 0, x + 200, H);
+      gr.addColorStop(0, 'rgba(150,195,255,.075)'); gr.addColorStop(1, 'rgba(150,195,255,0)');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(x - 40, 0); g.lineTo(x + 70, 0); g.lineTo(x + 300 + i * 40, H); g.lineTo(x + 90, H); g.closePath(); g.fill();
+    }
+    for (const s of stars) {
+      s.x -= dt * 3 * s.z; if (s.x < -3) s.x = W + 3;
+      const a = (.28 + .72 * (.5 + .5 * Math.sin(s.tw + t * s.sp * 2))) * (.35 + .65 * s.z), deep = s.y / H;
+      const c = `${Math.round(238 - 118 * deep)},${Math.round(243 - 8 * deep)},255`;
+      g.fillStyle = `rgba(${c},${a.toFixed(3)})`; g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.283); g.fill();
+      if (s.r > 1.25 && a > .55) { const l = s.r * 4; g.strokeStyle = `rgba(${c},${(a * .45).toFixed(3)})`; g.lineWidth = .8; g.beginPath(); g.moveTo(s.x - l, s.y); g.lineTo(s.x + l, s.y); g.moveTo(s.x, s.y - l); g.lineTo(s.x, s.y + l); g.stroke(); }
+    }
+    if ((nextShoot -= dt) <= 0) { shoot(); nextShoot = R(8, 20); }
+    shoots = shoots.filter(m => (m.life -= dt) > 0);
+    for (const m of shoots) {
+      m.x += m.vx * dt; m.y += m.vy * dt;
+      const k = m.life / m.max, tx = m.x - m.vx * .2, ty = m.y - m.vy * .2, gr = g.createLinearGradient(m.x, m.y, tx, ty);
+      gr.addColorStop(0, `rgba(255,255,255,${k.toFixed(3)})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.strokeStyle = gr; g.lineWidth = 1.8; g.lineCap = 'round'; g.beginPath(); g.moveTo(m.x, m.y); g.lineTo(tx, ty); g.stroke();
+    }
+    g.restore();
+    for (const j of jellies) {
+      j.ph += dt * 1.6; j.y -= dt * (5 + 9 * (.5 + .5 * Math.sin(j.ph))); j.x += Math.sin(j.ph * .3) * dt * 6;
+      if (j.y < -j.s * 4) Object.assign(j, spawnJelly(false));
+      drawJelly(j);
+    }
+    fish.sort((a, b) => a.z - b.z);
+    for (let i = 0; i < fish.length; i++) {
+      const f = fish[i], dx = f.x - ptr.x, dy = f.y - ptr.y;
+      if (dx * dx + dy * dy < 160 * 160) { f.dart = 1; if (dx) f.dir = Math.sign(dx); f.y += Math.sign(dy || 1) * 30 * Math.min(.05, dt + .016); }
+      f.dart = Math.max(0, f.dart - Math.min(.05, dt + .016) * .9);
+      f.face += (f.dir - f.face) * Math.min(1, (dt + .016) * 7);
+      f.x += f.dir * f.v * K * (1 + f.dart * 3.5) * dt; f.ph += dt * (2.4 + f.dart * 7);
+      if ((f.bub -= dt) <= 0 && bubbles.length < 40) { f.bub = R(3, 9); bubbles.push({ x: f.x + f.dir * f.s * K * .8, y: f.y, r: R(1.2, 3), v: R(14, 26), ph: R(0, 6), life: 4, max: 4 }); }
+      if (f.x < -140 || f.x > W + 140) fish[i] = spawnFish(false);
+      drawFish(fish[i]);
+    }
+    bubbles = bubbles.filter(b => (b.life -= dt) > 0 && b.y > -10);
+    g.lineWidth = 1;
+    for (const b of bubbles) { b.y -= b.v * dt; b.x += Math.sin((b.life + b.ph) * 3) * .25; g.strokeStyle = `rgba(205,240,255,${(.55 * b.life / b.max).toFixed(3)})`; g.beginPath(); g.arc(b.x, b.y, b.r, 0, 6.283); g.stroke(); }
+  }
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(.05, (now - (last || now)) / 1000); last = now;
+    const target = T.running ? (T.mode === 'short' || T.mode === 'long' ? 1.4 : .8) : T.startedAt ? .25 : 1;
+    speed += (target - speed) * Math.min(1, dt * 1.5);
+    t += dt * speed;
+    draw(dt * speed);
+  }
+  function start() {
+    if (!cv) { cv = $('#sky'); if (!cv) return; g = cv.getContext('2d'); }
+    if (W !== innerWidth || H !== innerHeight) size();
+    if (still.matches) { draw(0); return; }
+    if (!raf) { last = 0; raf = requestAnimationFrame(frame); }
+  }
+  function halt() { cancelAnimationFrame(raf); raf = 0; }
+  function celebrate() {
+    for (let i = 0; i < 3; i++) setTimeout(shoot, i * 350);
+    for (const f of fish) { f.dart = 1; for (let k = 0; k < 4; k++) bubbles.push({ x: f.x, y: f.y, r: R(1.5, 3.5), v: R(22, 40), ph: R(0, 6), life: 3, max: 3 }); }
+  }
+  return { start, halt, celebrate };
+})();
 
 // ---------- desktop app ----------
 let desk = null, badge = null;

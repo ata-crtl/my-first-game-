@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GCSE paper tracker</title>
-<meta name="claude:search" content="A private GCSE past-paper tracker: log each exam paper question by question, tag the spec topic and why marks were lost, and see your weakest topics, mistake patterns, grades from boundaries and progress over time. Includes a redo list with photos, an AI revision plan and a focus timer drawn as an exam-hall clock with streaks and weekly focus stats. Looks like a marked exam script: white paper, yellow highlighter bands and red-pen grades. Can be installed as a desktop app. Also known as a revision tracker, mock exam log or question-level analysis (QLA) sheet.">
+<meta name="claude:search" content="A private GCSE past-paper tracker: log each exam paper question by question, tag the spec topic and why marks were lost, and see your weakest topics, mistake patterns, grades from boundaries and progress over time. Includes a redo list with photos, an AI revision plan and a focus timer set in an animated night sea with stars, glowing fish and a jellyfish, with streaks and weekly focus stats. Looks like a marked exam script: white paper, yellow highlighter bands and red-pen grades. Can be installed as a desktop app. Also known as a revision tracker, mock exam log or question-level analysis (QLA) sheet.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["notifications"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Atkinson+Hyperlegible:wght@400;700&family=Caveat:wght@700&family=Outfit:wght@200;300;400;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#16171b);--ink:light-dark(#16171b,#eeece6);--mut:light-dark(#555a66,#a7abb5);
@@ -231,19 +231,24 @@ dialog::backdrop{background:rgb(10 10 12 / .5)}
 /* focus timer */
 .focus{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:28px 44px;align-items:center}
 .clockwrap{display:grid;place-items:center}
-#fclock{width:min(100%,470px);height:auto;display:block;filter:drop-shadow(0 12px 0 rgba(22,23,27,.13))}
-#fclock .face{fill:#fff;stroke:#16171b;stroke-width:8}
-#fclock .wedge{fill:#cf1f2c;transition:opacity .25s}
-#fclock.brk .wedge{fill:#1f4fd6}
-#fclock.paused .wedge{opacity:.4}
-#fclock .tk{stroke:#16171b;stroke-linecap:round}
-#fclock .inner{fill:#fff}
-#fclock .hand{stroke:#16171b;stroke-width:6;stroke-linecap:round}
-#fclock .time{font:800 66px/1 "Archivo",system-ui,sans-serif;fill:#16171b;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-#fclock .time.long{font-size:50px}
-#fclock .lbl{font:700 17px "Atkinson Hyperlegible",system-ui,sans-serif;fill:#555a66}
-#fclock .cyc{fill:#e2e3e8}#fclock .cyc.on{fill:#cf1f2c}
-#fclock.brk .cyc.on{fill:#1f4fd6}
+#fclock{width:min(100%,480px);height:auto;display:block;overflow:visible}
+#fclock .halo{fill:url(#hf);transform-box:fill-box;transform-origin:center;opacity:.5}
+#fclock.brk .halo{fill:url(#hb)}
+#fclock.run .halo{animation:breathe 8s ease-in-out infinite}
+@keyframes breathe{0%,100%{transform:scale(.93);opacity:.45}50%{transform:scale(1.05);opacity:1}}
+#fclock .face{stroke:rgba(220,230,255,.18);stroke-width:1.5}
+#fclock .tk{stroke:rgba(220,232,255,.26);stroke-width:2;stroke-linecap:round}
+#fclock .tk.mj{stroke:rgba(238,243,255,.75);stroke-width:3}
+#fclock .track{fill:none;stroke:rgba(255,255,255,.07);stroke-width:14}
+#fclock .arc{fill:none;stroke:#ff9a85;stroke-width:14;stroke-linecap:round;filter:drop-shadow(0 0 9px rgba(255,154,133,.8));transition:stroke .5s,opacity .3s}
+#fclock .dot{fill:#fff;filter:drop-shadow(0 0 7px #ff9a85) drop-shadow(0 0 2px #fff);transition:opacity .3s}
+#fclock.brk .arc{stroke:#79e2d2;filter:drop-shadow(0 0 9px rgba(121,226,210,.8))}
+#fclock.brk .dot{filter:drop-shadow(0 0 7px #79e2d2) drop-shadow(0 0 2px #fff)}
+#fclock.paused .arc{opacity:.38}
+#fclock .time{font:200 84px/1 "Outfit",system-ui,sans-serif;fill:#f4f7ff;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+#fclock .time.long{font-size:62px}
+#fclock .lbl{font:400 17px "Outfit",system-ui,sans-serif;fill:#a3afc6}
+#fclock .cyc{fill:rgba(255,255,255,.16)}#fclock .cyc.on{fill:#ff9a85}#fclock.brk .cyc.on{fill:#79e2d2}
 .fctl{display:grid;gap:16px;align-content:start}
 .fctl h1{font-size:clamp(28px,4.2vw,44px)}
 .stepper{display:inline-flex;align-items:center;gap:4px;border:2px solid var(--onhl);border-radius:999px;padding:3px;justify-self:start}
@@ -273,6 +278,48 @@ body.zen .focus{grid-template-columns:minmax(0,1fr);justify-items:center;text-al
 body.zen .fctl{justify-items:center}
 body.zen .fctl>:not(.keep){display:none}
 body.zen #fclock{width:min(72vh,90vw)}
+/* focus page: a night sea */
+#scene{position:fixed;inset:0;z-index:0;display:none;pointer-events:none;background:radial-gradient(900px 620px at 82% -10%,rgba(112,142,232,.24),transparent 62%),radial-gradient(900px 520px at 8% 112%,rgba(28,140,150,.26),transparent 60%),linear-gradient(180deg,#03050c 0%,#06101f 46%,#04202a 100%)}
+#scene canvas{width:100%;height:100%;display:block}
+body.night{color-scheme:dark;background:#03050c;--bg:#070b14;--ink:#eef3ff;--mut:#9ba8bf;--line:rgba(220,230,255,.14);--soft:rgba(255,255,255,.06);--blue:#79e2d2;--red:#ff9a85;--redbg:rgba(255,154,133,.14);--bluebg:rgba(121,226,210,.12);--axis:rgba(220,230,255,.25);--grid:rgba(220,230,255,.1);--focus:#79e2d2}
+body.night #scene{display:block}
+body.night .top,body.night main,body.night footer{position:relative;z-index:1}
+body.night .top{background:transparent;color:var(--ink)}
+body.night .brand svg rect{fill:#0d1526;stroke:#eef3ff}
+body.night .brand svg path[stroke="#16171b"]{stroke:#eef3ff}
+body.night .top .btn{color:var(--ink)}
+body.night .top .btn.pri{background:#eef3ff;color:#03050c;border-color:#eef3ff}
+body.night nav.tabs{background:rgba(4,7,15,.55);color:var(--ink);border-bottom:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+body.night nav.tabs a[aria-current=page]{border-bottom-color:#ff9a85}
+body.night nav.tabs a .ct{background:#eef3ff;color:#03050c}
+body.night footer.band{background:transparent;color:var(--mut);border-top:1px solid var(--line);--ink:#eef3ff;--mut:#9ba8bf}
+body.night .section+.section{border-color:var(--line)}
+body.night h1,body.night h2,body.night h3{font-family:"Outfit",system-ui,sans-serif;font-weight:300;letter-spacing:-.01em}
+body.night .stat{border-top:1px solid var(--line)}
+body.night .stat b{font-family:"Outfit",system-ui,sans-serif;font-weight:200}
+body.night .wk i{box-shadow:0 0 14px rgba(121,226,210,.35)}
+body.night .wk .today i{box-shadow:0 0 16px rgba(255,154,133,.45)}
+.scene{padding:34px 0 44px;color:var(--ink)}
+.scene .fctl{background:rgba(7,12,26,.5);border:1px solid var(--line);border-radius:26px;padding:24px;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);box-shadow:0 30px 80px rgba(0,0,0,.35)}
+.scene .fctl h1{font-size:clamp(30px,4vw,46px);line-height:1.08}
+.scene .mut{color:var(--mut)}
+.scene .chip{background:rgba(255,255,255,.04);border-color:var(--line);color:var(--ink)}
+.scene .chip[aria-pressed=true]{background:#eef3ff;color:#03050c;border-color:#eef3ff}
+.scene .chip .sub{opacity:.7}
+.scene .btn{color:var(--ink);border-color:rgba(238,243,255,.3);border-width:1.5px}
+.scene .btn.pri{background:#ff9a85;color:#1b0b07;border-color:#ff9a85;box-shadow:0 0 34px rgba(255,154,133,.38)}
+.scene.brk .btn.pri{background:#79e2d2;border-color:#79e2d2;color:#03201c;box-shadow:0 0 34px rgba(121,226,210,.4)}
+.scene.brk .check input{accent-color:#79e2d2}
+.scene input,.scene select{background:rgba(255,255,255,.05);border-color:var(--line);color:var(--ink)}
+.scene select option{background:#0b1222;color:#eef3ff}
+.scene .stepper{border:1.5px solid rgba(238,243,255,.3)}
+.scene .stepper button{color:var(--ink)}
+.scene .stepper b{font-family:"Outfit",system-ui,sans-serif;font-weight:400}
+.scene .check input{accent-color:#ff9a85}
+.scene .resume{background:rgba(121,226,210,.12);color:var(--ink)}
+.scene .link{color:#79e2d2}
+body.zen .scene .fctl{background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding:0}
+@media(prefers-reduced-motion:reduce){#fclock.run .halo{animation:none}}
 @media(max-width:760px){.focus{grid-template-columns:minmax(0,1fr)}.stats4{grid-template-columns:repeat(2,minmax(0,1fr))}.hbar{grid-template-columns:minmax(0,120px) minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-weight:700}.stack td:empty{display:none}}
@@ -280,6 +327,7 @@ body.zen #fclock{width:min(72vh,90vw)}
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
+<div id="scene" aria-hidden="true"><canvas id="sky"></canvas></div>
 <header class="top">
   <div class="wrap bar">
     <a class="brand" href="#overview"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="3" y="2" width="17" height="22" rx="2" fill="#fff" stroke="#16171b" stroke-width="2"/><path d="M7 8h9M7 12h9M7 16h5" stroke="#16171b" stroke-width="2"/><path d="M14 19l3 3 7-9" fill="none" stroke="#cf1f2c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>GCSE paper tracker</a>
