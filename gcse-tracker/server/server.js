@@ -72,7 +72,10 @@ const hits = new Map();
 function clientIp(req) {
   const a = req.socket.remoteAddress || '';
   const local = a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
-  return (local && (req.headers['cf-connecting-ip'] || '').trim()) || a;
+  if (!local) return a;
+  // Behind a proxy on this machine: Cloudflare's tunnel sends CF-Connecting-IP; Caddy (on a server) sets X-Forwarded-For.
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
+  return String(req.headers['cf-connecting-ip'] || '').trim() || fwd || a;
 }
 function limited(req, key, max, windowMs) {
   const k = key + '|' + clientIp(req), now = Date.now(), h = hits.get(k);

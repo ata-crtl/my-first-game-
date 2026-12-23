@@ -71,6 +71,52 @@ some credit under Billing, then create a key under API keys) and paste it into
 **Subjects → Claude features**. The key is checked with Anthropic, kept on the tracker's
 computer, never shown again in the browser, and can be removed at any time.
 
+## Put it on a free server with your own domain
+
+This keeps the tracker online all the time at an address that never changes, such as
+`https://mytracker.co.uk`, with your laptop switched off.
+
+1. **Get a server.** Google Cloud's free tier includes one small server. The account needs a
+   payment card for verification and an adult account holder. In the Google Cloud console go to
+   **Compute Engine → VM instances → Create instance** and choose:
+   - Region: `us-central1`, `us-west1` or `us-east1` (the free ones), machine type **e2-micro**
+   - Boot disk: **Ubuntu 24.04 LTS** (x86/64), standard persistent disk, 30 GB
+   - Firewall: tick **Allow HTTP traffic** and **Allow HTTPS traffic**
+   - Networking: make the external IPv4 address **static** (Reserve), so it never changes
+
+   Then set a budget alert under **Billing → Budgets & alerts**, so you hear about any charge.
+2. **Get a domain** (about £5–10 a year) from Cloudflare, Namecheap or Porkbun. In its DNS
+   settings add an **A record**: name `@`, value = the server's external IP. On Cloudflare, set
+   it to **DNS only** (grey cloud).
+3. **Bring your laptop's accounts and papers** (optional). Stop the tracker on the laptop
+   (Ctrl+C), then run:
+
+   ```bash
+   tar -czf ~/tracker-data.tgz -C ~/my-first-game-/gcse-tracker/server data
+   ```
+
+   Open the server's **SSH** window from the console, and upload `tracker-data.tgz` with its
+   **Upload file** button.
+4. **Set it up.** In the server's SSH window (use your own domain):
+
+   ```bash
+   git clone --depth 1 --branch claude/cool-wozniak-czpbi9 https://github.com/ata-crtl/my-first-game-.git
+   sudo bash my-first-game-/gcse-tracker/server/deploy/setup-server.sh mytracker.co.uk --import ~/tracker-data.tgz
+   ```
+
+   Leave out `--import …` to start with no accounts. The script installs everything, keeps the
+   tracker running (restarting it after crashes and reboots), gets an HTTPS certificate once the
+   domain points at the server, takes a daily backup and prints your address and invite code.
+5. **Turn on your Claude features**, once: run `sudo -u tracker -H /srv/tracker/.local/bin/claude`,
+   sign in with your Claude account, then type `/exit`.
+
+After that, stop sharing from the laptop, so there's only one copy of everyone's papers. To
+update the server to the latest version later:
+
+```bash
+sudo bash /srv/tracker/app/gcse-tracker/server/deploy/update.sh
+```
+
 ## How Claude is used
 
 - **Owner, Claude Code:** each request runs `claude -p` in an empty folder with no tools
