@@ -5,8 +5,9 @@
 # Stop it with Ctrl+C. Everyone's papers are kept in ./data (back that folder up).
 set -euo pipefail
 cd "$(dirname "$0")"
-if ! command -v node >/dev/null; then echo "Node.js 18 or newer is needed. See README.md."; exit 1; fi
-if [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 18 ]; then echo "Node.js 18 or newer is needed (this computer has $(node -v)). See README.md."; exit 1; fi
+if ! command -v node >/dev/null; then echo "Node.js 20 or newer is needed. See README.md."; exit 1; fi
+if [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]; then echo "Node.js 20 or newer is needed (this computer has $(node -v)). See README.md."; exit 1; fi
+if [ ! -d node_modules/@anthropic-ai/sdk ]; then echo "First run: installing the Anthropic SDK…"; npm install --omit=dev --no-audit --no-fund; fi
 export PORT="${PORT:-8787}"
 node server.js &
 SERVER=$!

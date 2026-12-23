@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Self-hosted GCSE paper tracker: serves the same app as the claude.ai version, with
 // accounts (invite code to sign up) and each person's papers stored privately on this machine.
-// No dependencies: Node.js 18 or newer.
+// Needs Node.js 20 or newer, and `npm install` once (for the Anthropic SDK).
 'use strict';
 const http = require('http'), fs = require('fs'), fsp = fs.promises, path = require('path'), crypto = require('crypto');
+const ai = require('./ai');
 
 const APP = path.resolve(__dirname, '..');
 const DATA = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
@@ -26,13 +27,14 @@ function writeJson(file, obj) {
   queues.set(file, next);
   return next;
 }
-const F = { config: path.join(DATA, 'config.json'), users: path.join(DATA, 'users.json'), sessions: path.join(DATA, 'sessions.json') };
+const F = { config: path.join(DATA, 'config.json'), users: path.join(DATA, 'users.json'), sessions: path.join(DATA, 'sessions.json'), keys: path.join(DATA, 'keys.json') };
 const config = readJson(F.config, {});
 if (process.env.INVITE_CODE) config.invite = process.env.INVITE_CODE;
 if (!config.invite) config.invite = crypto.randomBytes(6).toString('base64url');
 writeJson(F.config, config);
 const users = readJson(F.users, { list: [] });
 const sessions = readJson(F.sessions, {});
+const keys = readJson(F.keys, {}); // uid -> that person's own Anthropic API key; never sent back to a browser
 for (const [k, s] of Object.entries(sessions)) if (s.exp < Date.now()) delete sessions[k];
 
 const docCache = new Map();
@@ -44,7 +46,9 @@ const saveDocs = uid => writeJson(docFile(uid), docsOf(uid));
 const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 64, { N: 16384, r: 8, p: 1 }, (e, k) => e ? no(e) : ok(k)));
 const sha = t => crypto.createHash('sha256').update(t).digest('hex');
 const findUser = name => users.list.find(u => u.username === name);
-const publicUser = u => ({ id: u.id, username: u.username, role: u.role, ai: false });
+// Which Claude route an account gets: the owner uses Claude Code on this computer; anyone with their own key uses that.
+const aiRoute = u => (u.role === 'owner' && ai.claudeCodeInfo()) ? 'code' : keys[u.id] ? 'key' : null;
+const publicUser = u => ({ id: u.id, username: u.username, role: u.role, ai: aiRoute(u) });
 async function newSession(res, req, u) {
   const token = crypto.randomBytes(32).toString('base64url');
   sessions[sha(token)] = { uid: u.id, exp: Date.now() + SESSION_MS };
@@ -202,8 +206,58 @@ async function handle(req, res) {
       catch { return fail(res, 404, 'No such photo', 'not_found'); }
     }
   }
+  if (p === '/api/ai/status' && m === 'GET') {
+    if (u.role === 'owner' && !ai.claudeCodeInfo()) ai.recheck();
+    const k = keys[u.id];
+    return send(res, 200, { route: aiRoute(u), owner: u.role === 'owner', claudeCode: u.role === 'owner' ? (ai.claudeCodeInfo()?.version || null) : undefined, hasKey: !!k, keyEnd: k ? k.slice(-4) : null, model: ai.MODEL });
+  }
+  if (p === '/api/ai/key' && m === 'PUT') {
+    if (limited(req, 'key', 10, 15 * 60e3)) return fail(res, 429, 'Too many attempts. Wait a few minutes.', 'resource_exhausted');
+    const { key } = (await readJsonBody(req, 4096)) || {};
+    const k = String(key || '').trim();
+    if (!/^sk-ant-[A-Za-z0-9_-]{20,300}$/.test(k)) return fail(res, 400, 'That doesn\u2019t look like an Anthropic API key. It starts with sk-ant-.', 'invalid_argument');
+    const bad = await ai.checkKey(k);
+    if (bad === 'bad_key') return fail(res, 400, 'Anthropic didn\u2019t accept that key. Check you copied all of it.', 'invalid_argument');
+    if (bad && bad !== 'rate_limited' && bad !== 'billing') return fail(res, 502, 'Couldn\u2019t reach Anthropic to check the key. Try again.', 'unavailable');
+    keys[u.id] = k; await writeJson(F.keys, keys);
+    return send(res, 200, { ok: true, keyEnd: k.slice(-4), note: bad === 'billing' ? 'Saved, but your Anthropic account needs credit before it will work.' : '' });
+  }
+  if (p === '/api/ai/key' && m === 'DELETE') {
+    delete keys[u.id]; await writeJson(F.keys, keys);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/ai' && m === 'POST') {
+    const route = aiRoute(u);
+    if (!route) return fail(res, 403, 'Claude isn\u2019t set up for this account.', 'not_granted');
+    if (limited(req, 'ai:' + u.id, 40, 60 * 60e3)) return fail(res, 429, 'That\u2019s a lot of Claude requests – try again later.', 'rate_limited');
+    if (aiBusy.has(u.id)) return fail(res, 429, 'Claude is still working on your last request.', 'rate_limited');
+    const body = await readJsonBody(req, 12 * 1024 * 1024);
+    const prompt = typeof body?.prompt === 'string' ? body.prompt : '';
+    if (!prompt || prompt.length > 100000) return fail(res, 400, 'Empty or very long request', 'invalid_argument');
+    let images;
+    try { images = ai.cleanImages(body.images); } catch (e) { return fail(res, 400, e.message, e.code); }
+    const wantJson = !!body.json, web = !!body.web;
+    const ctl = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) ctl.abort(); });
+    res.writeHead(200, Object.assign({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }, SEC));
+    const line = o => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+    let last = 0;
+    const onText = wantJson ? null : t => { const now = Date.now(); if (now - last > 120) { last = now; line({ text: t }); } };
+    aiBusy.add(u.id);
+    try {
+      const opts = { prompt, images, web, onText, signal: ctl.signal };
+      const text = route === 'code' ? await ai.runClaudeCode(Object.assign(opts, { workDir: path.join(DATA, 'claude-work') })) : await ai.runApi(Object.assign(opts, { key: keys[u.id] }));
+      if (!text.trim()) throw new ai.AiError('empty_completion');
+      line(wantJson ? { done: true, json: ai.parseJson(text) } : { done: true, text });
+    } catch (e) {
+      if (!(e instanceof ai.AiError)) console.error(e);
+      line({ error: e instanceof ai.AiError ? e.code : 'unavailable' });
+    } finally { aiBusy.delete(u.id); res.end(); }
+    return;
+  }
   return fail(res, 404, 'Not found', 'not_found');
 }
+const aiBusy = new Set();
 
 const server = http.createServer((req, res) => {
   handle(req, res).catch(e => {
@@ -216,5 +270,7 @@ server.listen(PORT, HOST, () => {
   console.log(`\n  GCSE paper tracker is running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   console.log(`  Invite code for new accounts: ${config.invite}`);
   console.log(`  ${users.list.length ? users.list.length + ' account(s) so far.' : 'No accounts yet: the first one you create becomes the owner.'}`);
+  const cc = ai.claudeCodeInfo();
+  console.log(cc ? `  Claude features for the owner's account: Claude Code ${cc.version}` : "  Claude Code wasn't found, so the owner's account can't use Claude features yet (see README.md).");
   console.log(`  Data is kept in ${DATA}\n`);
 });

@@ -312,7 +312,11 @@ function aiErr(e) {
     case 'images_unavailable': return "Claude can't read photos here.";
     case 'image_rejected': return "Claude couldn't read that photo – try a clearer one.";
     case 'rate_limited': return "You've hit a Claude usage limit – try again later.";
-    case 'session_expired': return 'Please sign in to Claude again, then retry.';
+    case 'session_expired': return SELF ? 'Claude Code is signed out on the tracker\'s computer – run claude there to sign in, then retry.' : 'Please sign in to Claude again, then retry.';
+    case 'bad_key': return 'Your Anthropic API key isn\'t working – check it under Subjects, then Claude features.';
+    case 'billing': return 'Your Anthropic account needs credit – add some at console.anthropic.com, then retry.';
+    case 'not_available': return 'Claude Code isn\'t available on the tracker\'s computer right now.';
+    case 'timeout': return 'Claude took too long – try again.';
     case 'refused': return "Claude couldn't help with that.";
     case 'invalid_json': case 'empty_completion': return "Claude's answer came back garbled – try again.";
     default: return 'Something went wrong reaching Claude – try again.';
@@ -989,6 +993,7 @@ function vSubjects() {
       <label class="f">Papers – one per line, as name and marks<textarea id="ns-papers" placeholder="Paper 1 Listening, 50&#10;Paper 2 Speaking, 50"></textarea></label>
       <label class="f">Topics – one per line (optional)<textarea id="ns-topics" placeholder="Identity and culture&#10;Local area, holiday and travel"></textarea></label>
       <div><button class="btn pri" data-act="addSubj">Add subject</button></div></div></div></section>
+  ${SELF ? '<section class="section"><div class="wrap narrow" id="aiset"></div></section>' : ''}
   ${SELF ? `<section class="section"><div class="wrap"><h2>Use it on all your devices</h2><p class="mut" style="margin:8px 0 16px;max-width:70ch">Every device shows the same papers when you sign in with the same username.</p>
     <div class="days">
       <div><b>Android tablet or phone</b><ol class="sm" style="margin-top:8px"><li>Open this tracker's address in Chrome and sign in.</li><li>Tap ⋮, then <b>Add to home screen</b>.</li></ol></div>

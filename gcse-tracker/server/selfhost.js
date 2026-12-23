@@ -91,7 +91,83 @@
     delete: async id => { await api('DELETE', '/api/assets/' + q(id)); },
     list: async () => ({ assets: [], usage: null })
   };
-  window.claude = { use: async name => ({ db, user, assets })[name] ?? null };
+  // ---- Claude: the server runs it (Claude Code for the owner, or the person's own API key) ----
+  const blobImage = b => new Promise((ok, no) => {
+    const r = new FileReader();
+    r.onload = () => { const [head, data] = String(r.result).split(','); ok({ type: (/data:([^;]+)/.exec(head) || [])[1] || b.type || 'image/jpeg', data }); };
+    r.onerror = () => no({ code: 'image_rejected' }); r.readAsDataURL(b);
+  });
+  async function ask(prompt, opts = {}, json) {
+    const images = opts.images ? await Promise.all([].concat(opts.images).slice(0, 4).map(blobImage)) : [];
+    let r;
+    try { r = await fetch('/api/ai', { method: 'POST', credentials: 'same-origin', signal: opts.signal, headers: { 'x-tracker': '1', 'content-type': 'application/json' }, body: JSON.stringify({ prompt, json, web: !!opts.webSearch, images }) }); }
+    catch { throw { code: opts.signal?.aborted ? 'cancelled' : 'unavailable' }; }
+    if (!r.ok) { let j = null; try { j = await r.json(); } catch {} throw { code: j?.code || codeFor(r.status), message: j?.error }; }
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = '', text = '';
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 1);
+          if (!line.trim()) continue;
+          const m = JSON.parse(line);
+          if (m.error) throw { code: m.error, text };
+          if (m.done) { if (!json) opts.onText?.({ text: m.text }); return json ? m.json : m.text; }
+          if (typeof m.text === 'string') { text = m.text; opts.onText?.({ text }); }
+        }
+      }
+    } catch (e) { if (opts.signal?.aborted) throw { code: 'cancelled' }; throw e?.code ? e : { code: 'unavailable', text }; }
+    throw { code: opts.signal?.aborted ? 'cancelled' : 'unavailable', text };
+  }
+  const sample = (prompt, opts) => ask(prompt, opts, false);
+  sample.json = (prompt, opts) => ask(prompt, opts, true);
+  sample.limits = async () => ({ images: { maxCount: 4 } });
+
+  window.claude = { use: async name => name === 'sample' ? (me?.ai ? sample : null) : ({ db, user, assets })[name] ?? null };
+
+  // ---- Subjects page: the "Claude features" settings ----
+  const AI_MSG = { bad_key: "Anthropic didn't accept your key.", billing: 'Your Anthropic account needs credit.', rate_limited: "You've hit a usage limit – try again later.", session_expired: 'Claude Code is signed out – run claude on the tracker computer to sign in.', not_available: "Claude Code wasn't found on the tracker computer.", timeout: 'Claude took too long.', refused: "Claude couldn't help with that." };
+  async function fillAiSettings(el) {
+    el.dataset.ready = '1';
+    el.innerHTML = '<h2>Claude features</h2><p class="mut">Checking…</p>';
+    let st;
+    try { st = await api('GET', '/api/ai/status'); } catch { el.innerHTML = '<h2>Claude features</h2><p class="mut">Couldn\'t check right now.</p>'; return; }
+    const what = '<p class="mut" style="margin:8px 0 14px">Find this question online, finding grade boundaries, reading photos, Practise and the 7-day revision plan.</p>';
+    const keyForm = st.hasKey
+      ? `<p>Your API key ending <b>${esc(st.keyEnd)}</b> is saved. It's only used for your account, and Anthropic bills you per use.</p>
+         <div class="chips" style="margin-top:10px"><button type="button" class="btn" id="aitest">Test it</button><button type="button" class="btn ghost" id="akdel">Remove key</button></div>`
+      : `<p>Add your own Anthropic API key to switch these on. It's only used for your account and is billed per use to your Anthropic account, separately from any Claude subscription.</p>
+         <ol class="sm" style="margin:8px 0 12px"><li>Sign in at <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a>.</li><li>Add some credit under <b>Billing</b>.</li><li>Create a key under <b>API keys</b> and paste it here.</li></ol>
+         <form class="form" id="akform" novalidate style="max-width:480px"><label class="f">API key<input type="password" id="akey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label><div><button class="btn pri" id="aksave">Save key</button></div></form>`;
+    let body;
+    if (st.route === 'code') body = `<p>Connected through <b>Claude Code</b> on the tracker computer, using your own Claude plan. Only your account uses it; everyone else adds their own key.</p>
+      <div class="chips" style="margin-top:10px"><button type="button" class="btn" id="aitest">Test it</button></div>`;
+    else if (st.owner && !st.hasKey) body = `<p>To use your Claude plan, install Claude Code on the computer running the tracker, run <code>claude</code> once there to sign in, then restart the tracker.</p><p class="sm mut" style="margin:8px 0 14px">Or use an API key instead:</p>${keyForm}`;
+    else body = keyForm;
+    el.innerHTML = `<h2>Claude features</h2>${what}${body}<p class="warnline" id="aimsg" role="status" style="margin-top:10px"></p>`;
+    const msg = t => { const m = el.querySelector('#aimsg'); if (m) m.textContent = t; };
+    el.querySelector('#aitest')?.addEventListener('click', async e => {
+      const btn = e.currentTarget; btn.disabled = true; msg('Asking Claude…');
+      try { const r = await sample.json('Reply with only this JSON: {"ok": true}'); msg(r?.ok ? 'Working – Claude answered.' : 'Claude answered, but oddly. Try again.'); }
+      catch (err) { msg(AI_MSG[err.code] || 'Something went wrong reaching Claude.'); }
+      btn.disabled = false;
+    });
+    el.querySelector('#akdel')?.addEventListener('click', async () => {
+      try { await api('DELETE', '/api/ai/key'); location.reload(); } catch (err) { msg(err.message || 'Couldn\'t remove it.'); }
+    });
+    el.querySelector('#akform')?.addEventListener('submit', async e => {
+      e.preventDefault();
+      const b = el.querySelector('#aksave'); b.disabled = true; msg('Checking the key with Anthropic…');
+      try { const r = await api('PUT', '/api/ai/key', { key: el.querySelector('#akey').value }); msg(r.note || 'Saved. Switching Claude features on…'); setTimeout(() => location.reload(), r.note ? 2500 : 600); }
+      catch (err) { msg(err.message || 'Couldn\'t save it.'); b.disabled = false; }
+    });
+  }
+  new MutationObserver(() => { const el = document.getElementById('aiset'); if (el && !el.dataset.ready) fillAiSettings(el); })
+    .observe(document.getElementById('view'), { childList: true, subtree: true });
 
   // ---- sign in ----
   const style = document.createElement('style');

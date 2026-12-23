@@ -1,0 +1,15 @@
+{
+  "name": "gcse-tracker-server",
+  "private": true,
+  "description": "Self-hosted GCSE paper tracker",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  }
+}
