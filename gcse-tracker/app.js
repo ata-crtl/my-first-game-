@@ -392,6 +392,7 @@ function refresh() {
     $$('[data-needs-ai]').forEach(el => el.hidden = !S.sample);
     $$('[data-needs-img]').forEach(el => el.hidden = !(S.sample && S.lim?.images));
     $$('[data-needs-assets]').forEach(el => el.hidden = !S.assets);
+    if ($('#wp') && !$('#wp').childElementCount) refreshWp();
     return;
   }
   const a = document.activeElement;
@@ -515,12 +516,12 @@ function spark(vals, sid) {
 }
 
 // ---------- editor ----------
-function newDraft(sid) { return { id: null, subjectId: sid || '', paperId: '', paperName: '', kind: 'past', year: '', month: 'June', label: '', date: today(), cond: 'timed', bounds: {}, quick: S.ui.logMode === 'total', wrongOnly: S.ui.logMode === 'wrong', total: '', outOf: '', notes: '', questions: [], newAssets: [] }; }
+function newDraft(sid) { return { id: null, subjectId: sid || '', paperId: '', paperName: '', kind: 'past', year: '', month: 'June', label: '', date: today(), cond: 'timed', bounds: {}, quick: S.ui.logMode === 'total', wrongOnly: S.ui.logMode === 'wrong', files: [], total: '', outOf: '', notes: '', questions: [], newAssets: [] }; }
 function newQ(label, topic = '', max = '') { return { id: newId(), q: label, topic, got: '', max: max === '' ? '' : max, why: [], note: '', redo: false, done: false, photos: [] }; }
 function toDraft(p) {
   const d = Object.assign(newDraft(), clone(p));
   d.questions = (d.questions || []).map(q => Object.assign(newQ(''), q, { got: q.got ?? '', max: q.max ?? '' }));
-  d.bounds = d.bounds || {}; d.newAssets = [];
+  d.bounds = d.bounds || {}; d.newAssets = []; d.files = d.files || [];
   return d;
 }
 function draftHasContent(d) { return d.subjectId && (d.questions.some(q => q.topic || num(q.got) != null || num(q.max) != null) || num(d.total) != null); }
@@ -534,6 +535,7 @@ function cleanPaper(d) {
     id: d.id || newId(), subjectId: d.subjectId, paperId: d.paperId, paperName: d.paperName || '', kind: d.kind, year: d.kind === 'past' ? d.year : '', month: d.kind === 'past' ? d.month : '', label: d.kind === 'past' ? '' : d.label,
     date: d.date || today(), cond: d.cond, bounds: b, quick: !!d.quick, wrongOnly: !d.quick && !!d.wrongOnly, total: d.quick || d.wrongOnly ? num(d.total) : null, outOf: d.quick || d.wrongOnly ? num(d.outOf) : null, notes: d.notes || '',
     questions: d.quick ? [] : d.questions.filter(q => q.topic || num(q.got) != null || num(q.max) != null || q.photos.length || q.note).map(q => ({ id: q.id, q: q.q, topic: q.topic, got: num(q.got), max: num(q.max), why: q.why, note: q.note, redo: !!q.redo, done: !!q.done, tries: q.tries || 0, photos: q.photos || [] })),
+    files: (d.files || []).map(f => ({ id: f.id, name: f.name, kind: f.kind, size: f.size })),
     createdAt: d.createdAt || null
   };
 }
@@ -559,6 +561,7 @@ function vEditor() {
       <label class="f">Date you sat it<input type="date" data-d="date" value="${esc(d.date)}"></label>
       <label class="f">Conditions<select data-d="cond"><option value="timed" ${d.cond === 'timed' ? 'selected' : ''}>Timed, closed book</option><option value="untimed" ${d.cond === 'untimed' ? 'selected' : ''}>Untimed</option><option value="notes" ${d.cond === 'notes' ? 'selected' : ''}>With notes</option></select></label>
     </div>
+    <div id="wp" class="wholepaper">${wpHtml(d)}</div>
     <div id="marks">${marksHtml(d, pd)}</div>
     <details id="bd" open><summary><h3 style="display:inline">Grade boundaries</h3> <span class="mut sm">type them in yourself, or let Claude find them – turns your mark into a 9–1 grade</span></summary>
       <p class="sm mut" style="margin:10px 0">Type the lowest mark needed for each grade on this paper (from the board's grade boundary document). Leave any you don't know blank.</p>
@@ -768,16 +771,60 @@ function openPicker(qid) {
 }
 
 // ---------- photos ----------
-async function shrink(file) {
+async function shrink(file, max = 1600) {
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
     return await new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', 0.82));
   } catch { return file; }
 }
 const photoBlobs = new Map();
+
+// ---------- the whole paper (PDF or photos of the pages) ----------
+const FILE_MAX = 25 * 1024 * 1024, FILE_COUNT = 20;
+const ICON_CLIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 12.5l6-6a3 3 0 0 1 4.2 4.2l-7.8 7.8a5 5 0 0 1-7.1-7.1l7.3-7.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+const ICON_DOC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.8h8l4 4v14.4H6zM14 2.8v4h4M9 12h6M9 15.5h6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+const fileSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round((n || 0) / 1024)) + ' KB';
+function wpChips(files, editable) {
+  return files.map(f => `<span class="wpf">${ICON_DOC}<a href="/_blob/${encodeURIComponent(f.id)}" target="_blank" rel="noopener" title="Open ${esc(f.name)}">${esc(f.name)}</a><span class="xs mut">${f.kind === 'pdf' ? 'PDF' : 'Photo'} · ${fileSize(f.size)}</span>${editable ? `<button type="button" class="x" data-act="rmFile" data-id="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">×</button>` : ''}</span>`).join('');
+}
+function wpHtml(d) {
+  if (!S.assets) return '';
+  const files = d.files || [], up = d._uploading || 0;
+  const input = '<input type="file" accept="application/pdf,image/*" multiple data-wp hidden>';
+  if (!files.length && !up) return `<label class="wpdrop" id="wpdrop">${ICON_CLIP}<span><b>Attach the whole paper</b><span class="mut"> – a PDF or photos of the pages. Optional.</span></span>${input}</label>`;
+  return `<div class="wplist" id="wpdrop"><span class="wph">${ICON_CLIP}The paper</span>${wpChips(files, true)}${up ? `<span class="wpf busy" role="status">Uploading ${up === 1 ? 'a file' : up + ' files'}…</span>` : ''}${files.length < FILE_COUNT ? `<label class="link wpadd">+ Add more${input}</label>` : ''}</div>`;
+}
+function refreshWp() { const el = $('#wp'); if (el && S.draft) el.innerHTML = wpHtml(S.draft); }
+async function addPaperFiles(list) {
+  const d = S.draft; if (!d || !S.assets) return;
+  d.files = d.files || [];
+  const all = [...(list || [])], files = all.slice(0, Math.max(0, FILE_COUNT - d.files.length));
+  if (!files.length) { if (all.length) toast(`Up to ${FILE_COUNT} files per paper`); return; }
+  d._uploading = (d._uploading || 0) + files.length; refreshWp();
+  let added = 0;
+  for (const f of files) {
+    try {
+      const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+      if (!pdf && !/^image\//.test(f.type)) throw { code: 'unsupported_type', message: `${f.name} isn't a PDF or a photo` };
+      if (pdf && f.size > FILE_MAX) throw { code: 'too_big' };
+      const blob = pdf ? (f.type === 'application/pdf' ? f : new Blob([f], { type: 'application/pdf' })) : await shrink(f, 2400);
+      const res = await S.assets.upload(blob);
+      d.files.push({ id: res.id, name: String(f.name || (pdf ? 'paper.pdf' : 'page.jpg')).slice(0, 80), kind: pdf ? 'pdf' : 'img', size: res.sizeBytes || blob.size });
+      d.newAssets.push(res.id); added++;
+    } catch (e) {
+      toast(e?.code === 'too_big' ? `${f.name} is over 25 MB – try a smaller scan` : e?.code === 'unsupported_type' ? (e.message || 'Use a PDF or a photo') : e?.code === 'quota_exceeded' ? 'Storage is full – remove some files first' : `Couldn't upload ${f.name}`);
+    }
+    d._uploading--; persistDraft(); refreshWp();
+  }
+  if (added) toast(added === 1 ? 'Added to the paper' : `${added} files added to the paper`);
+}
+// Drop files onto the "Attach the whole paper" line (or its list).
+document.addEventListener('dragover', e => { const z = e.target.closest?.('#wpdrop'); if (z && S.assets && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); z.classList.add('over'); } });
+document.addEventListener('dragleave', e => { const z = e.target.closest?.('#wpdrop'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
+document.addEventListener('drop', e => { const z = e.target.closest?.('#wpdrop'); if (!z) return; e.preventDefault(); z.classList.remove('over'); addPaperFiles(e.dataTransfer?.files); });
 async function handlePhoto(input) {
   const file = input.files?.[0]; input.value = '';
   if (!file || !S.assets) return;
@@ -1004,6 +1051,7 @@ function vPaper() {
       <div class="fig" style="display:flex;gap:12px;align-items:center">${gradeHtml(sc.grade, 'lg')}<span>${sc.grade ? 'grade' : 'add boundaries to see a grade'}</span></div>
       <div class="fig"><b>${sc.next ? sc.next.need : '–'}</b><span>${sc.next ? 'marks to a ' + esc(sc.next.grade) : sc.grade ? 'top grade reached' : 'marks to next grade'}</span></div></div>
   </div></section>
+  ${p.files?.length ? `<section class="section"><div class="wrap"><div class="wplist">${'<span class="wph">' + ICON_CLIP + 'The paper</span>'}${wpChips(p.files, false)}</div></div></section>` : ''}
   ${rows.length ? `<section class="section"><div class="wrap">
     ${Object.keys(acc).length ? `<div class="sechead"><h2>Why you lost marks</h2></div>${tallBar(acc)}${detailHtml(detailTotals(rows))}<div style="height:28px"></div>` : ''}
     <div class="sechead"><h2>${p.wrongOnly ? 'Questions you lost marks on' : 'Question by question'}</h2></div>
@@ -1267,6 +1315,12 @@ const acts = {
     persistDraft(); },
   delQ: a => { const [row, q] = rowQ(a); if (!q) return; const d = S.draft; const i = d.questions.indexOf(q); d.questions.splice(i, 1); row.remove(); persistDraft(); syncTotals(); refreshAddButtons();
     toast(`Question ${q.q} deleted`, () => { d.questions.splice(i, 0, q); if (S.draft === d) { render(); } }); },
+  rmFile: a => {
+    const d = S.draft, id = a.dataset.id; if (!d) return;
+    d.files = (d.files || []).filter(f => f.id !== id);
+    if (d.newAssets.includes(id)) { S.assets?.delete(id).catch(() => {}); d.newAssets = d.newAssets.filter(x => x !== id); }
+    persistDraft(); refreshWp();
+  },
   rmPhoto: a => { const [row, q] = rowQ(a); if (!q) return; q.photos = q.photos.filter(p => p.id !== a.dataset.id); row.querySelector('.extra').innerHTML = extraHtml(q); persistDraft(); },
   viewImg: a => openDlg(`<div class="dlg imgview"><header><h2>${esc(a.alt)}</h2><button type="button" class="x" data-act="close" aria-label="Close">×</button></header><div class="body"><img src="${esc(a.getAttribute('src'))}" alt="${esc(a.alt)}"></div></div>`),
   tagPhoto: a => { const [row, q] = rowQ(a); if (q) tagFromPhoto(q, row.querySelector('.aiq')); },
@@ -1401,6 +1455,7 @@ document.addEventListener('change', e => {
     return;
   }
   if (t.matches('input[data-photo]')) return handlePhoto(t);
+  if (t.matches('input[data-wp]')) { addPaperFiles(t.files); t.value = ''; return; }
   if (d && t.dataset.f === 'redo') { const [, q] = rowQ(t); if (q) { q.redo = t.checked; q.redoTouched = true; persistDraft(); } return; }
   if (d && t.dataset.d && (t.tagName === 'SELECT' || t.type === 'checkbox')) {
     d[t.dataset.d] = t.type === 'checkbox' ? t.checked : t.value;

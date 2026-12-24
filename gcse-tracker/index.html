@@ -410,6 +410,24 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 .addpart.on{display:block}
 .addpart::before{content:"";position:absolute;left:-18px;top:-10px;height:22px;width:12px;border-left:1.5px dashed var(--gilt);border-bottom:1.5px dashed var(--gilt);border-bottom-left-radius:7px;opacity:.9}
 .addpart .link{font-size:16px;min-height:36px}
+/* ===== the whole paper: one quiet line, then small file tags ===== */
+.wholepaper{margin:2px 0 18px}
+.wholepaper:empty{display:none}
+.wpdrop{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px dashed var(--rule);background:rgba(255,250,238,.55);cursor:pointer;transition:border-color .2s,background-color .2s}
+.wpdrop:hover,.wpdrop:focus-within,.wpdrop.over{border-color:var(--gilt);background:rgba(240,210,150,.2)}
+.wpdrop .mut{font-style:italic}
+.wpdrop svg,.wph svg{width:20px;height:20px;color:var(--gilt);flex:none}
+.wplist{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:4px 0}
+.wplist.over{outline:1px dashed var(--gilt);outline-offset:6px}
+.wph{display:inline-flex;align-items:center;gap:6px;font:600 15px var(--bd);font-variant-caps:all-small-caps;letter-spacing:.08em;color:var(--mut);margin-right:4px}
+.wpf{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:2px 4px 2px 10px;border:1px solid var(--rule);background:#fdf9f0;max-width:100%}
+.wpf svg{width:16px;height:16px;color:var(--mut);flex:none}
+.wpf a{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wpf .x{width:32px;height:32px;font-size:20px;border:0;color:var(--mut)}
+.wpf .x:hover{color:var(--ox)}
+.wpf .xs{white-space:nowrap}
+.wpf.busy{font-style:italic;color:var(--mut);padding:2px 10px}
+.wpadd{cursor:pointer;font-size:16px;margin-left:2px}
 @media (max-width:560px){.streakb span{display:none}.addpart{margin-left:18px}.addpart::before{left:-12px;width:8px}.qrow.part{margin-left:18px}.qrow.part::before{left:-12px;width:8px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>

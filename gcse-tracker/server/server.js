@@ -10,12 +10,20 @@ const APP = path.resolve(__dirname, '..');
 const DATA = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
 const PORT = +process.env.PORT || 8787;
 const HOST = process.env.HOST || '127.0.0.1';
-const LIMIT = { doc: 256 * 1024, asset: 8 * 1024 * 1024, docs: 5000, userBytes: 20 * 1024 * 1024, assetBytes: 100 * 1024 * 1024 };
+const LIMIT = { doc: 256 * 1024, asset: 8 * 1024 * 1024, pdf: 25 * 1024 * 1024, docs: 5000, userBytes: 20 * 1024 * 1024, assetBytes: 150 * 1024 * 1024 };
 // Sign-ups can be opened to anyone (the owner's choice), so the server protects itself either way.
 const MAX_ACCOUNTS = +process.env.MAX_ACCOUNTS || 300;
 const MIN_FREE = { photos: 1024 ** 3, papers: 200 * 1024 ** 2 }; // stop accepting new data well before the disk fills
 const SESSION_MS = 30 * 24 * 3600 * 1000;
-const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
+const FILE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf' };
+// A file must really be what it says it is: checked from its first bytes, not just its label.
+const MAGIC = {
+  jpg: b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  png: b => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  gif: b => b.subarray(0, 4).toString('latin1') === 'GIF8',
+  webp: b => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
+  pdf: b => b.subarray(0, 5).toString('latin1') === '%PDF-',
+};
 
 // ---------- storage: JSON files, written atomically one at a time ----------
 for (const d of ['docs', 'assets']) fs.mkdirSync(path.join(DATA, d), { recursive: true, mode: 0o700 });
@@ -201,23 +209,29 @@ async function handle(req, res) {
     }
   }
   if (p === '/api/assets' && m === 'POST') {
-    const ext = IMAGE_TYPES[(req.headers['content-type'] || '').split(';')[0].trim()];
-    if (!ext) return fail(res, 415, 'Only JPEG, PNG, WebP or GIF images', 'unsupported_type');
+    const ext = FILE_TYPES[(req.headers['content-type'] || '').split(';')[0].trim()];
+    if (!ext) return fail(res, 415, 'Only PDFs and JPEG, PNG, WebP or GIF images', 'unsupported_type');
     const dir = path.join(DATA, 'assets', u.id); await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
     let used = 0; for (const f of await fsp.readdir(dir)) used += (await fsp.stat(path.join(dir, f))).size;
-    const buf = await readBody(req, LIMIT.asset);
-    if (used + buf.length > LIMIT.assetBytes) return fail(res, 409, 'Photo storage is full', 'quota_exceeded');
+    const buf = await readBody(req, ext === 'pdf' ? LIMIT.pdf : LIMIT.asset);
+    if (!MAGIC[ext](buf)) return fail(res, 415, ext === 'pdf' ? "That file isn't a real PDF" : "That file isn't a real image", 'unsupported_type');
+    if (used + buf.length > LIMIT.assetBytes) return fail(res, 409, 'Your file storage is full – remove some photos or papers first', 'quota_exceeded');
     if (await freeBytes() < MIN_FREE.photos) return fail(res, 507, 'The tracker is nearly out of space, so photos are paused.', 'quota_exceeded');
     const id = crypto.randomBytes(12).toString('hex') + '.' + ext;
     await fsp.writeFile(path.join(dir, id), buf, { mode: 0o600 });
     return send(res, 200, { id, url: '/_blob/' + id, sizeBytes: buf.length, contentType: req.headers['content-type'] });
   }
-  const am = /^\/(?:_blob|api\/assets)\/([a-f0-9]{24}\.(?:jpg|png|webp|gif))$/.exec(p);
+  const am = /^\/(?:_blob|api\/assets)\/([a-f0-9]{24}\.(?:jpg|png|webp|gif|pdf))$/.exec(p);
   if (am) {
     const file = path.join(DATA, 'assets', u.id, am[1]);
     if (m === 'DELETE' && p.startsWith('/api/assets/')) { await fsp.rm(file, { force: true }); return send(res, 200, { ok: true }); }
     if (m === 'GET' && p.startsWith('/_blob/')) {
-      try { const buf = await fsp.readFile(file); return send(res, 200, buf, Object.entries(IMAGE_TYPES).find(([, e]) => am[1].endsWith('.' + e))[0], { 'Cache-Control': 'private, max-age=86400' }); }
+      try {
+        const buf = await fsp.readFile(file), ext = am[1].split('.').pop(), type = Object.keys(FILE_TYPES).find(t => FILE_TYPES[t] === ext);
+        // PDFs open in the browser's own viewer, which the page's content rules would block.
+        if (ext === 'pdf') { res.writeHead(200, { 'Content-Type': type, 'Content-Disposition': 'inline; filename="paper.pdf"', 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' }); return res.end(buf); }
+        return send(res, 200, buf, type, { 'Cache-Control': 'private, max-age=86400' });
+      }
       catch { return fail(res, 404, 'No such photo', 'not_found'); }
     }
   }

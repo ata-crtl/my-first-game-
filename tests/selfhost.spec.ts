@@ -217,3 +217,22 @@ test('the owner can open sign-ups to everyone, with limits against spam', async 
   // Members can't change it.
   expect(await visitor.evaluate(async () => (await fetch('/api/admin/signup', { method: 'PUT', headers: { 'x-tracker': '1', 'content-type': 'application/json' }, body: '{"open":true}' })).status)).toBe(403);
 });
+
+test('whole papers: real PDFs are stored and private, fake ones refused', async ({ page, browser }) => {
+  await signIn(page, 'owner');
+  const r = await page.evaluate(async () => {
+    const up = (body: string, type: string) => fetch('/api/assets', { method: 'POST', headers: { 'x-tracker': '1', 'content-type': type }, body }).then(async x => [x.status, await x.json()]);
+    const [okStatus, ok] = await up('%PDF-1.4\n%%EOF\n', 'application/pdf');
+    const [fakeStatus] = await up('<html><script>alert(1)</script></html>', 'application/pdf');
+    const [fakeImg] = await up('<svg onload=alert(1)>', 'image/png');
+    const got = await fetch((ok as any).url);
+    return { okStatus, url: (ok as any).url, fakeStatus, fakeImg, getStatus: got.status, type: got.headers.get('content-type'), disp: got.headers.get('content-disposition'), sniff: got.headers.get('x-content-type-options'), body: await got.text() };
+  });
+  expect([r.okStatus, r.fakeStatus, r.fakeImg]).toEqual([200, 415, 415]);
+  expect(r.url).toMatch(/^\/_blob\/[a-f0-9]{24}\.pdf$/);
+  expect([r.getStatus, r.type, r.disp, r.sniff]).toEqual([200, 'application/pdf', 'inline; filename="paper.pdf"', 'nosniff']);
+  expect(r.body.startsWith('%PDF-')).toBe(true);
+  const friend = await (await browser.newContext({ extraHTTPHeaders: { 'cf-connecting-ip': '10.5.0.1' } })).newPage();
+  await signIn(friend, 'friend');
+  expect(await friend.evaluate(async u => (await fetch(u)).status, r.url)).toBe(404);
+});

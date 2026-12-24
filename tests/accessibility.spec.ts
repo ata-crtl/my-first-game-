@@ -26,6 +26,8 @@ test.describe('Accessibility', () => {
     await scan(page, 'paper');
     await startPaper(page, 'Maths', 'Paper 4', '2023');
     await fillQuestion(page, 0, { got: 1, max: 4 });
+    await page.locator('#wp input[data-wp]').setInputFiles({ name: 'paper.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 x') });
+    await expect(page.locator('#wp .wpf')).toHaveCount(1);
     await scan(page, 'paper form');
     await page.locator('.qrow .topic').first().click();
     await scan(page, 'topic picker');

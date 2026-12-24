@@ -176,7 +176,7 @@
       box.innerHTML = `<h2>Sign-ups</h2><p class="mut" style="margin:8px 0 12px">${st.accounts} of ${st.max} accounts used.</p>
         <div class="chips"><button type="button" class="chip" data-open="1" aria-pressed="${st.open}">Anyone can sign up</button><button type="button" class="chip" data-open="0" aria-pressed="${!st.open}">Invite code needed</button></div>
         <p class="sm" style="margin-top:10px">${st.open
-          ? `Anyone with the link can make an account. To keep spam down: 5 new accounts per visitor per hour, ${st.max} accounts in all, ${st.photoMB} MB of photos each, and a trap that catches simple bots.`
+          ? `Anyone with the link can make an account. To keep spam down: 5 new accounts per visitor per hour, ${st.max} accounts in all, ${st.photoMB} MB of photos and paper files each, and a trap that catches simple bots.`
           : `People need the invite code <b>${esc(st.invite)}</b> to make an account.`}</p>`;
       box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => draw(b.dataset.open === '1'));
     };

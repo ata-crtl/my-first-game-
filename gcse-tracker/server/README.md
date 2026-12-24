@@ -8,7 +8,7 @@ can use it without a Claude account. Everyone gets their own login and their own
 - **Logins:** each account's papers, focus time and photos are private to it. By default people
   need the invite code to sign up; the owner can switch to **Anyone can sign up** under
   **Subjects → Sign-ups**. Either way the server limits spam and storage: 5 new accounts per
-  visitor per hour, 300 accounts (`MAX_ACCOUNTS`), 100 MB of photos and 20 MB of papers per
+  visitor per hour, 300 accounts (`MAX_ACCOUNTS`), 150 MB of photos and paper files (PDFs up to 25 MB) and 20 MB of papers per
   account, a hidden field that catches simple bots, and no new uploads when the disk is nearly full.
 - **Claude features** (Find online, finding grade boundaries, reading photos, Practise and the
   revision plan):
