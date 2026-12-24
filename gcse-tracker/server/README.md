@@ -5,8 +5,11 @@ can use it without a Claude account. Everyone gets their own login and their own
 
 ## What's different from the claude.ai version
 
-- **Logins:** anyone with the invite code can create an account. Each account's papers,
-  focus time and photos are private to it.
+- **Logins:** each account's papers, focus time and photos are private to it. By default people
+  need the invite code to sign up; the owner can switch to **Anyone can sign up** under
+  **Subjects → Sign-ups**. Either way the server limits spam and storage: 5 new accounts per
+  visitor per hour, 300 accounts (`MAX_ACCOUNTS`), 100 MB of photos and 20 MB of papers per
+  account, a hidden field that catches simple bots, and no new uploads when the disk is nearly full.
 - **Claude features** (Find online, finding grade boundaries, reading photos, Practise and the
   revision plan):
   - **The owner's account** (the first one created) uses **Claude Code** on the computer

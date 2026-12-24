@@ -10,7 +10,10 @@ const APP = path.resolve(__dirname, '..');
 const DATA = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
 const PORT = +process.env.PORT || 8787;
 const HOST = process.env.HOST || '127.0.0.1';
-const LIMIT = { doc: 256 * 1024, asset: 8 * 1024 * 1024, docs: 5000, assetBytes: 300 * 1024 * 1024 };
+const LIMIT = { doc: 256 * 1024, asset: 8 * 1024 * 1024, docs: 5000, userBytes: 20 * 1024 * 1024, assetBytes: 100 * 1024 * 1024 };
+// Sign-ups can be opened to anyone (the owner's choice), so the server protects itself either way.
+const MAX_ACCOUNTS = +process.env.MAX_ACCOUNTS || 300;
+const MIN_FREE = { photos: 1024 ** 3, papers: 200 * 1024 ** 2 }; // stop accepting new data well before the disk fills
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 
@@ -31,6 +34,8 @@ const F = { config: path.join(DATA, 'config.json'), users: path.join(DATA, 'user
 const config = readJson(F.config, {});
 if (process.env.INVITE_CODE) config.invite = process.env.INVITE_CODE;
 if (!config.invite) config.invite = crypto.randomBytes(6).toString('base64url');
+if (process.env.OPEN_SIGNUP === '1') config.openSignup = true;
+config.openSignup = !!config.openSignup;
 writeJson(F.config, config);
 const users = readJson(F.users, { list: [] });
 const sessions = readJson(F.sessions, {});
@@ -134,11 +139,15 @@ async function handle(req, res) {
     const o = req.headers.origin;
     if (o && new URL(o).host !== req.headers.host) return fail(res, 403, 'Cross-site request refused', 'forbidden');
   }
+  if (p === '/api/signup-info' && m === 'GET') return send(res, 200, { open: config.openSignup });
   if (p === '/api/signup' && m === 'POST') {
     if (limited(req, 'auth', 10, 15 * 60e3)) return fail(res, 429, 'Too many attempts. Wait a few minutes.', 'resource_exhausted');
-    const { username, password, invite } = (await readJsonBody(req, 4096)) || {};
+    if (limited(req, 'signup', 5, 60 * 60e3)) return fail(res, 429, 'Too many new accounts from here – try again later.', 'resource_exhausted');
+    const { username, password, invite, website } = (await readJsonBody(req, 4096)) || {};
     const name = String(username || '').trim().toLowerCase();
-    if (String(invite || '') !== config.invite) return fail(res, 403, 'That invite code is not right.', 'forbidden');
+    if (website) return fail(res, 400, 'Couldn’t create that account.', 'invalid_argument'); // a field people never see: only bots fill it
+    if (!config.openSignup && String(invite || '') !== config.invite) return fail(res, 403, 'That invite code is not right.', 'forbidden');
+    if (users.list.length >= MAX_ACCOUNTS) return fail(res, 403, 'This tracker is full right now – ask whoever runs it.', 'forbidden');
     if (!/^[a-z0-9_.-]{3,32}$/.test(name)) return fail(res, 400, 'Usernames are 3–32 letters, numbers, dots, dashes or underscores.', 'invalid_argument');
     if (typeof password !== 'string' || password.length < 8 || password.length > 200) return fail(res, 400, 'Passwords need at least 8 characters.', 'invalid_argument');
     if (findUser(name)) return fail(res, 409, 'That username is taken.', 'invalid_argument');
@@ -183,6 +192,8 @@ async function handle(req, res) {
     if (m === 'PUT' || m === 'PATCH') {
       const body = await readJsonBody(req);
       if (!isObj(body)) return fail(res, 400, 'Documents are JSON objects', 'invalid_argument');
+      if (Buffer.byteLength(JSON.stringify(all)) > LIMIT.userBytes) return fail(res, 409, 'Your account is full – delete some old papers first.', 'quota_exceeded');
+      if (await freeBytes() < MIN_FREE.papers) return fail(res, 507, 'The tracker is out of space right now.', 'quota_exceeded');
       if (m === 'PATCH') { if (!Object.hasOwn(all, dp)) return fail(res, 404, 'No such document', 'invalid_argument'); merge(all[dp], body); }
       else { if (!Object.hasOwn(all, dp) && Object.keys(all).length >= LIMIT.docs) return fail(res, 409, 'Storage full', 'quota_exceeded'); all[dp] = body; }
       await saveDocs(u.id);
@@ -196,6 +207,7 @@ async function handle(req, res) {
     let used = 0; for (const f of await fsp.readdir(dir)) used += (await fsp.stat(path.join(dir, f))).size;
     const buf = await readBody(req, LIMIT.asset);
     if (used + buf.length > LIMIT.assetBytes) return fail(res, 409, 'Photo storage is full', 'quota_exceeded');
+    if (await freeBytes() < MIN_FREE.photos) return fail(res, 507, 'The tracker is nearly out of space, so photos are paused.', 'quota_exceeded');
     const id = crypto.randomBytes(12).toString('hex') + '.' + ext;
     await fsp.writeFile(path.join(dir, id), buf, { mode: 0o600 });
     return send(res, 200, { id, url: '/_blob/' + id, sizeBytes: buf.length, contentType: req.headers['content-type'] });
@@ -208,6 +220,12 @@ async function handle(req, res) {
       try { const buf = await fsp.readFile(file); return send(res, 200, buf, Object.entries(IMAGE_TYPES).find(([, e]) => am[1].endsWith('.' + e))[0], { 'Cache-Control': 'private, max-age=86400' }); }
       catch { return fail(res, 404, 'No such photo', 'not_found'); }
     }
+  }
+  if (p === '/api/admin/signup') {
+    if (u.role !== 'owner') return fail(res, 403, 'Only the owner can change this', 'forbidden');
+    if (m === 'PUT') { const b = (await readJsonBody(req, 1024)) || {}; config.openSignup = !!b.open; await writeJson(F.config, config); }
+    else if (m !== 'GET') return fail(res, 405, 'Not allowed', 'invalid_argument');
+    return send(res, 200, { open: config.openSignup, accounts: users.list.length, max: MAX_ACCOUNTS, invite: config.invite, photoMB: LIMIT.assetBytes / 1024 ** 2 });
   }
   if (p === '/api/ai/status' && m === 'GET') {
     if (u.role === 'owner' && !ai.claudeCodeInfo()) ai.recheck();
@@ -261,6 +279,7 @@ async function handle(req, res) {
   return fail(res, 404, 'Not found', 'not_found');
 }
 const aiBusy = new Set();
+async function freeBytes() { try { const st = await fsp.statfs(DATA); return st.bavail * st.bsize; } catch { return Infinity; } }
 
 const server = http.createServer((req, res) => {
   handle(req, res).catch(e => {
@@ -276,7 +295,7 @@ server.on('error', e => {
 });
 server.listen(PORT, HOST, () => {
   console.log(`\n  GCSE paper tracker is running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
-  console.log(`  Invite code for new accounts: ${config.invite}`);
+  console.log(config.openSignup ? '  Sign-ups: open to anyone (the owner can change this under Subjects).' : `  Invite code for new accounts: ${config.invite}`);
   console.log(`  ${users.list.length ? users.list.length + ' account(s) so far.' : 'No accounts yet: the first one you create becomes the owner.'}`);
   const cc = ai.claudeCodeInfo();
   console.log(cc ? `  Claude features for the owner's account: Claude Code ${cc.version}` : "  Claude Code wasn't found, so the owner's account can't use Claude features yet (see README.md).");

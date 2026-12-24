@@ -178,3 +178,42 @@ test('friends use their own API key, which is never shown again', async ({ page 
   await page.click('#akdel');
   await expect(page.locator('#akey')).toBeVisible();
 });
+
+test('the owner can open sign-ups to everyone, with limits against spam', async ({ page, browser }) => {
+  await signIn(page, 'owner');
+  await page.evaluate(() => { location.hash = 'subjects'; });
+  const box = page.locator('#signupset');
+  await expect(box.locator('[data-open="0"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(box).toContainText('test-invite');
+  await box.locator('[data-open="1"]').click();
+  await expect(box.locator('[data-open="1"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(box).toContainText('Anyone with the link can make an account');
+
+  // A newcomer needs no invite code.
+  const visitor = await (await browser.newContext({ extraHTTPHeaders: { 'cf-connecting-ip': '10.6.0.1' } })).newPage();
+  await visitor.goto('/');
+  await visitor.click('[data-mode=up]');
+  await expect(visitor.locator('#ai')).toHaveCount(0);
+  await visitor.fill('#au', 'newcomer'); await visitor.fill('#ap', PW); await visitor.click('#ago');
+  await expect(visitor.locator('.whoami')).toHaveText('Signed in as newcomer');
+  expect((await me(visitor)).role).toBe('member');
+
+  // Bots that fill the hidden field are refused, and one visitor can make at most 5 accounts an hour.
+  const codes = await visitor.evaluate(async () => {
+    const post = (b: object) => fetch('/api/signup', { method: 'POST', headers: { 'x-tracker': '1', 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.status);
+    const out = [await post({ username: 'botty', password: 'long password 1', website: 'http://spam.example' })];
+    for (let i = 0; i < 5; i++) out.push(await post({ username: 'person' + i, password: 'long password 1' }));
+    return out;
+  });
+  expect(codes).toEqual([400, 200, 200, 200, 429, 429]);
+
+  // Back to invite only.
+  await box.locator('[data-open="0"]').click();
+  await expect(box.locator('[data-open="0"]')).toHaveAttribute('aria-pressed', 'true');
+  const later = await (await browser.newContext({ extraHTTPHeaders: { 'cf-connecting-ip': '10.6.0.2' } })).newPage();
+  await later.goto('/');
+  await later.click('[data-mode=up]');
+  await expect(later.locator('#ai')).toBeVisible();
+  // Members can't change it.
+  expect(await visitor.evaluate(async () => (await fetch('/api/admin/signup', { method: 'PUT', headers: { 'x-tracker': '1', 'content-type': 'application/json' }, body: '{"open":true}' })).status)).toBe(403);
+});
