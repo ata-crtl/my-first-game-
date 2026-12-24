@@ -615,7 +615,7 @@ function extraHtml(q, ctx = 'ed') {
     <div class="aiq"></div>`;
 }
 function aiBtns(q) {
-  return `<button type="button" class="btn small ghost" data-act="findQ" data-needs-ai ${S.sample ? '' : 'hidden'}>Find this question online</button>${q.photos.length ? `<button type="button" class="btn small ghost" data-act="tagPhoto" data-needs-img ${S.sample && S.lim?.images ? '' : 'hidden'}>Suggest topic from photo</button>` : ''}`;
+  return `${q.photos.length ? `<button type="button" class="btn small ghost" data-act="tagPhoto" data-needs-img ${S.sample && S.lim?.images ? '' : 'hidden'}>Suggest topic from photo</button>` : ''}`;
 }
 function photosHtml(q, ctx) {
   const imgs = q.photos.map(ph => `<figure><img src="/_blob/${encodeURIComponent(ph.id)}" alt="${ph.kind === 'answer' ? 'Your answer' : 'The question'}" data-act="viewImg" loading="lazy"><figcaption>${ph.kind === 'answer' ? 'My answer' : 'Question'}</figcaption>${ctx === 'ed' ? `<button type="button" class="x" data-act="rmPhoto" data-id="${esc(ph.id)}" aria-label="Remove photo">×</button>` : ''}</figure>`).join('');
@@ -810,32 +810,23 @@ function searchLinks(p, s, pd, qLabel) {
   const g = t => 'https://www.google.com/search?q=' + encodeURIComponent(t);
   return `<a href="${g(base + ' question paper pdf')}" target="_blank" rel="noopener">Search for the question paper</a> · <a href="${g(base + ' mark scheme pdf')}" target="_blank" rel="noopener">Search for the mark scheme</a>${qLabel ? '' : ''}`;
 }
-async function findQuestion(p, q, out, onTopic) {
+// "Find this paper online" on a saved paper: links to its question paper, mark scheme and examiner report.
+async function findPaperOnline(p, out) {
   const s = subj(p.subjectId), pd = paperDef(p);
-  if (!s) return;
+  if (!s || !out) return;
   if (p.kind !== 'past' || !p.year) { out.innerHTML = `<div class="ai">Claude can find past papers by series. Set the type to “Past paper” and choose the year first.<span>${searchLinks(p, s, pd)}</span></div>`; return; }
-  out.innerHTML = `<div class="ai"><b>Searching for ${esc(examLine(p, s, pd))}${q ? ', question ' + esc(q.q) : ''}…</b><span class="sm mut">This can take up to a minute.</span></div>`;
-  const topics = specTopics(s).concat(extraTopics(s.id));
-  const prompt = `I'm a UK GCSE student. Find this past exam paper online: ${examLine(p, s, pd)}. ${pd?.max ? 'The paper is out of ' + pd.max + ' marks.' : ''}
-Search for the official question paper and mark scheme (the exam board's website or a trusted past-paper archive such as Physics & Maths Tutor).${q ? ` Then work out what question ${q.q} asks, using the paper, mark scheme or examiner report text you can find. If you cannot see question ${q.q} itself, say so – do not guess.
-Choose the best-matching topic from this list, or "" if unsure: ${topics.join('; ')}` : ''}
-Reply with only JSON: {"questionPaperUrl": "https://… or empty", "markSchemeUrl": "https://… or empty", "examinerReportUrl": "https://… or empty", "question": ${q ? '"one or two sentences on what the question asks, or empty"' : '""'}, "topic": ${q ? '"exact topic from the list, or empty"' : '""'}, "maxMarks": ${q ? 'number or null' : 'null'}, "confidence": "high" | "medium" | "low", "note": "short note, e.g. if the paper is not publicly released yet"}`;
-  const ctl = new AbortController();
+  out.innerHTML = `<div class="ai"><b>Searching for ${esc(examLine(p, s, pd))}…</b><span class="sm mut">This can take up to a minute.</span></div>`;
+  const prompt = `I'm a UK GCSE student. Find this past exam paper online: ${examLine(p, s, pd)}.${pd?.max ? ' The paper is out of ' + pd.max + ' marks.' : ''}
+Search for the official question paper, mark scheme and examiner report (the exam board's website or a trusted past-paper archive such as Physics & Maths Tutor).
+Reply with only JSON: {"questionPaperUrl": "https://… or empty", "markSchemeUrl": "https://… or empty", "examinerReportUrl": "https://… or empty", "note": "short note", "confidence": "high, medium or low"}`;
   try {
-    const r = await S.sample.json(prompt, { webSearch: true, signal: ctl.signal, cache: { gcTime: 864e5 } });
+    const r = await S.sample.json(prompt, { webSearch: true, cache: { gcTime: 864e5 } });
     if (!out.isConnected) return;
     const links = [['Question paper', r?.questionPaperUrl], ['Mark scheme', r?.markSchemeUrl], ['Examiner report', r?.examinerReportUrl]].map(([n, u]) => [n, safeUrl(u)]).filter(x => x[1]);
-    const topic = q && typeof r?.topic === 'string' && topics.includes(r.topic) ? r.topic : '';
-    const mx = q && num(r?.maxMarks) != null && num(q.max) == null ? num(r.maxMarks) : null;
-    out.innerHTML = `<div class="ai">${r?.question ? `<span><b>Question ${esc(q.q)}:</b> <span class="qtext"></span></span>` : ''}
-      ${links.length ? `<span>${links.map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n}</a>`).join(' · ')}</span>` : '<span>Claude couldn\'t find a direct link.</span>'}
+    out.innerHTML = `<div class="ai">${links.length ? `<span>${links.map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n}</a>`).join(' · ')}</span>` : '<span>Claude couldn\'t find a direct link.</span>'}
       ${r?.note ? '<span class="sm mut note"></span>' : ''}
-      ${topic || mx != null ? `<span class="chips">${topic ? `<button type="button" class="btn small" data-use-topic="${esc(topic)}">Use topic: ${esc(topic)}</button>` : ''}${mx != null ? `<button type="button" class="btn small ghost" data-use-max="${mx}">Set marks available to ${mx}</button>` : ''}</span>` : ''}
-      <span class="xs mut">Found by Claude with web search${r?.confidence ? ' – ' + esc(String(r.confidence)) + ' confidence' : ''}. Check the links before relying on them. ${searchLinks(p, s, pd)}</span></div>`;
-    if (r?.question) out.querySelector('.qtext').textContent = String(r.question);
+      <span class="xs mut">Found by Claude with web search${['high', 'medium', 'low'].includes(r?.confidence) ? ' – ' + r.confidence + ' confidence' : ''}. Check the links before relying on them. ${searchLinks(p, s, pd)}</span></div>`;
     if (r?.note) out.querySelector('.note').textContent = String(r.note);
-    out.querySelector('[data-use-topic]')?.addEventListener('click', e => { onTopic?.({ topic: e.currentTarget.dataset.useTopic }); e.currentTarget.remove(); });
-    out.querySelector('[data-use-max]')?.addEventListener('click', e => { onTopic?.({ max: num(e.currentTarget.dataset.useMax) }); e.currentTarget.remove(); });
   } catch (e) {
     const m = aiErr(e); out.innerHTML = m ? `<div class="ai">${esc(m)}<span>${searchLinks(p, s, pd)}</span></div>` : '';
   }
@@ -1085,7 +1076,7 @@ function vRedo() {
         ${(q.why || []).length ? `<div>${q.why.map(w => `<span class="tag red">${esc(reasonLabel(w))}</span>`).join('')}</div>` : ''}
         ${q.note ? `<p class="sm">${esc(q.note)}</p>` : ''}
         ${photosHtml(Object.assign({ photos: [] }, q), 'redo')}
-        <div class="chips">${done ? `<button class="btn small ghost" data-act="redoBack">Move back to redo</button>` : `<button class="btn small pri" data-act="redoDone">Got it right now</button><button class="btn small ghost" data-act="redoStuck">Still stuck</button>`}${S.sample && p.kind === 'past' && p.year ? `<button class="btn small ghost" data-act="redoFind">Find it online</button>` : ''}<a class="btn small ghost" href="#paper-${esc(p.id)}">Open paper</a></div>
+        <div class="chips">${done ? `<button class="btn small ghost" data-act="redoBack">Move back to redo</button>` : `<button class="btn small pri" data-act="redoDone">Got it right now</button><button class="btn small ghost" data-act="redoStuck">Still stuck</button>`}<a class="btn small ghost" href="#paper-${esc(p.id)}">Open paper</a></div>
         <div class="aiq"></div></div>`; }).join('') : `<div class="empty"><p>${done ? 'Nothing marked as redone yet.' : all.length ? 'All clear – nothing left to redo here.' : 'No questions flagged yet. Tick “Add to my redo list” when logging a paper.'}</p></div>`}
     </div></div></section>`;
 }
@@ -1278,10 +1269,9 @@ const acts = {
     toast(`Question ${q.q} deleted`, () => { d.questions.splice(i, 0, q); if (S.draft === d) { render(); } }); },
   rmPhoto: a => { const [row, q] = rowQ(a); if (!q) return; q.photos = q.photos.filter(p => p.id !== a.dataset.id); row.querySelector('.extra').innerHTML = extraHtml(q); persistDraft(); },
   viewImg: a => openDlg(`<div class="dlg imgview"><header><h2>${esc(a.alt)}</h2><button type="button" class="x" data-act="close" aria-label="Close">×</button></header><div class="body"><img src="${esc(a.getAttribute('src'))}" alt="${esc(a.alt)}"></div></div>`),
-  findQ: a => { const [row, q] = rowQ(a); if (!q) return; findQuestion(cleanPaper(S.draft), q, row.querySelector('.aiq'), r => { if (r.topic) { q.topic = r.topic; const b = row.querySelector('.topic'); b.textContent = r.topic; b.classList.remove('unset'); } if (r.max != null) { q.max = r.max; row.querySelector('[data-f=max]').value = r.max; syncRow(row, q); syncTotals(); } persistDraft(); }); },
   tagPhoto: a => { const [row, q] = rowQ(a); if (q) tagFromPhoto(q, row.querySelector('.aiq')); },
   findBounds: () => findBounds(),
-  findPaper: a => { const p = S.papers.get(a.dataset.p); if (p) findQuestion(p, null, $('#paperai')); },
+  findPaper: a => { const p = S.papers.get(a.dataset.p); if (p) findPaperOnline(p, $('#paperai')); },
   save: async a => {
     const d = S.draft; if (!d) return;
     if (!d.subjectId) return toast('Pick a subject first');
@@ -1313,7 +1303,6 @@ const acts = {
   redoDone: a => { const c = a.closest('.redo'); updateQ(c.dataset.p, c.dataset.q, q => { q.done = true; q.doneAt = today(); }).then(() => toast('Nice – marked as redone')); },
   redoStuck: a => { const c = a.closest('.redo'); updateQ(c.dataset.p, c.dataset.q, q => { q.tries = (q.tries || 0) + 1; }).then(() => toast('Kept on your list – try the Practise button on its topic')); },
   redoBack: a => { const c = a.closest('.redo'); updateQ(c.dataset.p, c.dataset.q, q => { q.done = false; }); },
-  redoFind: a => { const c = a.closest('.redo'); const p = S.papers.get(c.dataset.p); const q = p?.questions.find(x => x.id === c.dataset.q); if (q) findQuestion(p, q, c.querySelector('.aiq'), r => updateQ(p.id, q.id, x => { if (r.topic) x.topic = r.topic; if (r.max != null && x.max == null) x.max = r.max; })); },
   plan: a => writePlan(a),
   addTopic: a => { const sid = a.dataset.s; const inp = $(`[data-newtopic="${sid}"]`); const t = inp.value.trim(); if (!t) return;
     saveProfile(p => { p.customTopics[sid] = [...new Set([...(p.customTopics[sid] || []), t])]; }).then(ok => { if (ok) { toast('Topic added'); render(); } }); },
