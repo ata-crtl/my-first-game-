@@ -175,27 +175,49 @@ test.describe('Logging only the questions you lost marks on', () => {
 });
 
 test.describe('Question numbering', () => {
+  // The part button sits under its own question; only the latest question's, or the one you're in, shows.
+  const part = (page: Page) => page.locator('#qlist .addpart.on button');
+
   test('OCR style: split into parts, next part, next question, add several', async ({ page }) => {
     await open(page);
     await startPaper(page, 'Maths', 'Paper 4');
     await expect(page.locator('#addQ')).toHaveText('+ Question 2');
-    await expect(page.locator('#addPart')).toHaveText('+ Split 1 into parts (1a, 1b)');
-    await page.click('#addPart');
+    await expect(page.locator('.addrow')).not.toContainText('Part');
+    await expect(part(page)).toHaveText('+ Split 1 into parts (1a, 1b)');
+    await part(page).click();
     expect(await labels(page)).toEqual(['1a', '1b']);
     await expect(page.locator('.qrow.part')).toHaveCount(2);
-    await expect(page.locator('#addPart')).toHaveText('+ Part 1c');
+    await expect(part(page)).toHaveText('+ Part 1c');
+    // It sits right under question 1's last part.
+    expect(await page.locator('#qlist > *').evaluateAll(els => els.map(e => e.className.split(' ')[0]))).toEqual(['qrow', 'qrow', 'addpart']);
     await page.click('#addQ');
     await page.fill('#nq', '3');
     await page.click('[data-act=addMany]');
     expect(await labels(page)).toEqual(['1a', '1b', '2', '3', '4', '5']);
+    await expect(part(page)).toHaveCount(1);
+    await expect(part(page)).toHaveText('+ Split 5 into parts (5a, 5b)');
+  });
+
+  test('parts can be added to an earlier question, in the right place', async ({ page }) => {
+    await open(page);
+    await startPaper(page, 'Maths', 'Paper 4');
+    await page.fill('#nq', '4');
+    await page.click('[data-act=addMany]');
+    expect(await labels(page)).toEqual(['1', '2', '3', '4']);
+    await page.locator('.qrow').nth(1).locator('[data-f=got]').focus();
+    await expect(page.locator('#qlist .addpart.on')).toHaveCount(2);
+    await page.getByRole('button', { name: '+ Split 2 into parts (2a, 2b)' }).click();
+    await page.getByRole('button', { name: '+ Part 2c' }).click();
+    expect(await labels(page)).toEqual(['1', '2a', '2b', '2c', '3', '4']);
+    await expect(page.locator('#addQ')).toHaveText('+ Question 5');
   });
 
   test('AQA style: 01.1, 01.2 …', async ({ page }) => {
     await open(page);
     await startPaper(page, 'Physics', 'Paper 1');
     expect(await labels(page)).toEqual(['01']);
-    await page.click('#addPart');
-    await page.click('#addPart');
+    await part(page).click();
+    await part(page).click();
     expect(await labels(page)).toEqual(['01.1', '01.2', '01.3']);
     await expect(page.locator('#addQ')).toHaveText('+ Question 02.1');
   });
@@ -204,7 +226,7 @@ test.describe('Question numbering', () => {
     await open(page);
     await startPaper(page, 'Maths', 'Paper 4');
     await page.locator('.qrow .qn').first().fill('7(c)');
-    await expect(page.locator('#addPart')).toHaveText('+ Part 7(d)');
+    await expect(part(page)).toHaveText('+ Part 7(d)');
     await expect(page.locator('.qrow').first()).toHaveClass(/part/);
   });
 });

@@ -583,13 +583,13 @@ function marksHtml(d, pd) {
     ${questionsHtml(d)}`;
 }
 function questionsHtml(d) {
-  const plan = labelPlan(), prevQ = d.questions[d.questions.length - 1];
+  const plan = labelPlan();
   return `
     <div class="qhead" aria-hidden="true"><span>Question</span><span>Topic</span><span>Marks got / available</span><span></span></div>
     <div id="qlist">${d.questions.map(qRow).join('')}</div>
-    <div class="addrow"><button type="button" class="btn small" data-act="addQ" id="addQ">+ Question ${esc(plan.next)}</button><button type="button" class="btn small ghost" data-act="addPart" id="addPart" ${plan.part ? '' : 'hidden'}>${esc(partText(plan, prevQ))}</button>
+    <div class="addrow"><button type="button" class="btn small" data-act="addQ" id="addQ">+ Question ${esc(plan.next)}</button>
       <span class="bulk"><input id="nq" inputmode="numeric" maxlength="2" placeholder="How many?" aria-label="How many questions to add"><button type="button" class="btn small ghost" data-act="addMany">Add questions</button></span></div>
-    <p class="xs mut" style="margin-top:8px">Question with parts, like 3(a) and 3(b)? Give each part its own line with the part button, so each part gets its own marks and topic.</p>
+    <p class="xs mut" style="margin-top:8px">Question with parts, like 3(a) and 3(b)? Use “+ Part” just under that question – tap into any question to see its button.</p>
     <p class="warnline" id="sumwarn"></p>`;
 }
 const isPart = l => /^\d+\s*(\.\d+|\(?[a-z]\)?|\([ivx]+\))$/i.test(String(l || '').trim());
@@ -633,7 +633,9 @@ function syncRow(row, q) {
   row.classList.toggle('part', isPart(q.q));
   row.querySelector('[data-f=got]').classList.toggle('bad', g != null && m != null && g > m);
 }
-function syncAllRows() { const d = S.draft; if (!d) return; $$('.qrow').forEach(r => { const q = d.questions.find(x => x.id === r.dataset.q); if (q) syncRow(r, q); }); syncTotals(); }
+function syncAllRows() { const d = S.draft; if (!d) return; $$('.qrow').forEach(r => { const q = d.questions.find(x => x.id === r.dataset.q); if (q) syncRow(r, q); }); syncTotals(); refreshPartControls(); }
+// Tapping into a question shows its "+ Part" button.
+document.addEventListener('focusin', e => { const row = e.target.closest?.('#qlist .qrow'); if (!row) return; const q = S.draft?.questions.find(x => x.id === row.dataset.q); if (q && qBase(q.q) !== partFocus) showPartFor(qBase(q.q)); });
 function syncTotals() {
   const d = S.draft; if (!d || !$('#tsc')) return;
   const p = cleanPaper(d), s = score(p), pd = paperDef(p);
@@ -645,6 +647,46 @@ function syncTotals() {
   const ti = $('#ed input[data-d=total]');
   if (ti && d.wrongOnly) ti.placeholder = `${score(Object.assign({}, p, { total: null })).got} – worked out for you`;
   if (w) w.textContent = !d.quick && !d.wrongOnly && pd?.max && s.max && s.max !== pd.max ? `Questions so far add up to ${s.max} marks; this paper is out of ${pd.max}.${s.max < pd.max ? ' Add the rest so your grade is accurate.' : ''}` : '';
+}
+// The next part of question `label`, in the paper's own style (AQA 01.1, 01.2; others 3a or 3(a)).
+// For a question with no parts yet, `first` is what it becomes when it's split.
+function partAfter(label, dotted) {
+  const t = String(label || '').trim(); let m;
+  if ((m = /^(\d+)\.(\d+)$/.exec(t))) return { part: `${m[1]}.${+m[2] + 1}` };
+  if ((m = /^(\d+)\s*(\()?([a-y])\)?$/i.exec(t))) { const nl = String.fromCharCode(m[3].charCodeAt(0) + 1); return { part: m[2] ? `${m[1]}(${nl})` : m[1] + nl }; }
+  if ((m = /^(\d+)$/.exec(t))) { const n = m[1]; return dotted ? { part: n.padStart(2, '0') + '.2', first: n.padStart(2, '0') + '.1' } : { part: +n + 'b', first: +n + 'a' }; }
+  return null;
+}
+const qBase = l => (/^(\d+)/.exec(String(l || '').trim()) || [])[1]?.replace(/^0+(?=\d)/, '') ?? '';
+// One "+ Part" button under each question (after its last part). Only the one for the question
+// you're working on shows: the latest question, or the one you last tapped into.
+function refreshPartControls() {
+  const list = $('#qlist'), d = S.draft; if (!list || !d) return;
+  $$('.addpart', list).forEach(e => e.remove());
+  const dotted = subj(d.subjectId)?.board === 'AQA', qs = d.questions;
+  qs.forEach((q, i) => {
+    const b = qBase(q.q), next = qs[i + 1];
+    if (next && b !== '' && qBase(next.q) === b) return;
+    const plan = partAfter(q.q, dotted); if (!plan) return;
+    const row = list.querySelector(`.qrow[data-q="${q.id}"]`); if (!row) return;
+    row.insertAdjacentHTML('afterend', `<div class="addpart${next ? '' : ' last'}" data-base="${esc(b)}" data-after="${esc(q.id)}"><button type="button" class="link" data-act="addPartTo" data-q="${esc(q.id)}">${esc(plan.first ? `+ Split ${q.q} into parts (${plan.first}, ${plan.part})` : `+ Part ${plan.part}`)}</button></div>`);
+  });
+  showPartFor(partFocus);
+}
+let partFocus = '';
+function showPartFor(base) {
+  partFocus = base || '';
+  $$('#qlist .addpart').forEach(e => e.classList.toggle('on', e.classList.contains('last') || (!!partFocus && e.dataset.base === partFocus)));
+}
+function addPartTo(id) {
+  const d = S.draft, i = d.questions.findIndex(x => x.id === id); if (i < 0) return;
+  const q = d.questions[i], plan = partAfter(q.q, subj(d.subjectId)?.board === 'AQA'); if (!plan) return;
+  const list = $('#qlist'), row = list.querySelector(`.qrow[data-q="${q.id}"]`);
+  if (plan.first) { q.q = plan.first; row.querySelector('.qn').value = q.q; row.classList.add('part'); }
+  const nq = newQ(plan.part); d.questions.splice(i + 1, 0, nq);
+  row.insertAdjacentHTML('afterend', qRow(nq)); syncRow(row.nextElementSibling, nq);
+  persistDraft(); syncTotals(); refreshAddButtons(); showPartFor(qBase(nq.q)); refreshPartControls();
+  $(`.qrow[data-q="${nq.id}"] .topic`)?.focus();
 }
 // What the next question and the next part would be called, in the paper's own style
 // (AQA numbers parts 01.1, 01.2; other boards use 3a, 3b or 3(a), 3(b)).
@@ -663,9 +705,9 @@ function labelPlan() {
 }
 const partText = (plan, prev) => !plan.part ? '' : plan.first ? `+ Split ${prev.q} into parts (${plan.first}, ${plan.part})` : `+ Part ${plan.part}`;
 function refreshAddButtons() {
-  const a = $('#addQ'), b = $('#addPart'); if (!a || !S.draft) return;
-  const plan = labelPlan(); a.textContent = '+ Question ' + plan.next;
-  b.hidden = !plan.part; b.textContent = partText(plan, S.draft.questions[S.draft.questions.length - 1]);
+  const a = $('#addQ'); if (!a || !S.draft) return;
+  a.textContent = '+ Question ' + labelPlan().next;
+  refreshPartControls();
 }
 function nextLabel(part) {
   const plan = labelPlan();
@@ -679,7 +721,7 @@ function nextLabel(part) {
 function addQuestions(k, part) {
   const d = S.draft, list = $('#qlist'); let last;
   for (let i = 0; i < k; i++) { const q = newQ(nextLabel(part && i === 0)); d.questions.push(q); list.insertAdjacentHTML('beforeend', qRow(q)); last = q; syncRow(list.lastElementChild, q); }
-  persistDraft(); syncTotals(); refreshAddButtons();
+  partFocus = ''; persistDraft(); syncTotals(); refreshAddButtons();
   return last;
 }
 function applyTemplate(pd) { S.draft.questions = pd.qs.map(([l, t, m]) => newQ(l, t, m)); }
@@ -1237,6 +1279,7 @@ const acts = {
   template: async () => { const pd = paperDef(S.draft); if (!pd?.qs) return; if (draftHasContent(S.draft) && !(await ask('Use the standard layout?', 'This replaces the questions you have entered.', 'Replace'))) return; applyTemplate(pd); persistDraft(); render(); },
   addQ: () => { const q = addQuestions(1); $(`.qrow[data-q="${q.id}"] .topic`)?.focus(); },
   addPart: () => { const q = addQuestions(1, true); $(`.qrow[data-q="${q.id}"] .topic`)?.focus(); },
+  addPartTo: a => addPartTo(a.dataset.q),
   add5: () => addQuestions(5),
   lmode: a => {
     const d = S.draft, m = a.dataset.m; if (!d) return;
