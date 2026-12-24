@@ -5,21 +5,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const calls = (page: Page, re: RegExp) => page.evaluate(src => (window as any).__calls.filter((c: any) => new RegExp(src).test(c.input)), re.source);
 
 test.describe('Claude features', () => {
-  test('find a saved paper online: question paper and mark scheme links', async ({ page }) => {
-    await open(page);
-    await startPaper(page, 'Maths', 'Paper 4', '2023');
-    await fillQuestion(page, 0, { got: 1, max: 4 });
-    await savePaper(page);
-    await page.click('[data-act=findPaper]');
-    await expect(page.locator('#paperai a[href="https://www.ocr.org.uk/ms.pdf"]')).toHaveText('Mark scheme');
-    // Claude's words are shown as text, never as page code.
-    await expect(page.locator('#paperai .note')).toHaveText('<b>not html</b>');
-    await expect(page.locator('#paperai .note b')).toHaveCount(0);
-    const [c] = await calls(page, /Find this past exam paper/);
-    expect(c.opts.webSearch).toBe(true);
-  });
-
-  test('the per-question find buttons are gone', async ({ page }) => {
+  test('the find-online buttons are gone', async ({ page }) => {
     await page.addInitScript({ path: require('path').join(__dirname, 'fixtures', 'seed-papers.js') });
     await open(page, 'redo');
     await expect(page.locator('.redo').first()).toBeVisible();
@@ -27,20 +13,22 @@ test.describe('Claude features', () => {
     await startPaper(page, 'Maths', 'Paper 4', '2023');
     await page.locator('.qrow [data-act=more]').first().click();
     await expect(page.getByText('Find this question online')).toHaveCount(0);
+    await fillQuestion(page, 0, { got: 1, max: 4 });
+    await savePaper(page);
+    await expect(page.locator('[data-act=findPaper]')).toHaveCount(0);
+    await expect(page.getByText('Find this paper online')).toHaveCount(0);
   });
 
   test('unsafe links and markup from Claude are dropped', async ({ page }) => {
     await open(page);
     await page.evaluate(async () => {
       const s = await (window as any).claude.use('sample');
-      s.json = async () => ({ questionPaperUrl: 'javascript:alert(1)', markSchemeUrl: 'http://insecure.example/ms.pdf', question: '<img src=x onerror="window.__xss=1">', note: '<img src=x onerror="window.__xss=1">' });
+      s.json = async () => ({ outOf: 100, boundaries: { 9: 80, 4: 30 }, sourceUrl: 'javascript:alert(1)', note: '<img src=x onerror="window.__xss=1">' });
     });
     await startPaper(page, 'Maths', 'Paper 4', '2023');
-    await fillQuestion(page, 0, { got: 1, max: 4 });
-    await savePaper(page);
-    await page.click('[data-act=findPaper]');
-    await expect(page.locator('#paperai')).toContainText("couldn't find a direct link");
-    await expect(page.locator('#paperai a[href^="javascript"], #paperai a[href^="http:"], #paperai img')).toHaveCount(0);
+    await page.click('[data-act=findBounds]');
+    await expect(page.locator('#bdout .note')).toHaveText('<img src=x onerror="window.__xss=1">');
+    await expect(page.locator('#bdout a[href^="javascript"], #bdout img')).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).__xss)).toBeUndefined();
   });
 

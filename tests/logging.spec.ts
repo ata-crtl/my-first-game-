@@ -231,3 +231,38 @@ test.describe('Question numbering', () => {
     await expect(page.locator('.qrow').first()).toHaveClass(/part/);
   });
 });
+
+test.describe('Changing a saved paper', () => {
+  test('tap a question on the paper page to change it there and then', async ({ page }) => {
+    await open(page);
+    await startPaper(page, 'Maths', 'Paper 4', '2023');
+    await fillQuestion(page, 0, { got: 1, max: 4 });
+    await page.click('#addQ');
+    await fillQuestion(page, 1, { got: 2, max: 5 });
+    await page.click('#addQ');
+    await fillQuestion(page, 2, { got: 3, max: 3 });
+    await savePaper(page);
+    await expect(page.locator('.figs')).toContainText('6/12');
+    await expect(page.getByText('Tap a question to change it.')).toBeVisible();
+    await page.getByRole('row', { name: 'Change question 2' }).click();
+    await expect(page).toHaveURL(/#edit-/);
+    await expect(page.locator('#view h1')).toHaveText('Edit paper');
+    const got = page.locator('.qrow').nth(1).locator('[data-f=got]');
+    await expect(got).toBeFocused();
+    await got.fill('4');
+    await savePaper(page);
+    await expect(page.locator('.figs')).toContainText('8/12');
+  });
+
+  test('questions can be opened from the keyboard, and Edit paper is easy to find', async ({ page }) => {
+    await open(page);
+    await startPaper(page, 'Biology', 'Paper 1', '2023');
+    await fillQuestion(page, 0, { got: 2, max: 6 });
+    await savePaper(page);
+    await expect(page.getByRole('link', { name: 'Edit paper' })).toBeVisible();
+    await page.getByRole('row', { name: /^Change question/ }).first().focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#view h1')).toHaveText('Edit paper');
+    await expect(page.locator('.qrow').first().locator('[data-f=got]')).toBeFocused();
+  });
+});

@@ -27,7 +27,7 @@ test.describe('Attaching the whole paper', () => {
     await savePaper(page);
     await expect(page.locator('#view .wplist')).toContainText('The paper');
     await expect(page.locator('#view .wplist a')).toHaveText('Maths paper 4.pdf');
-    await expect(page.locator('#view .wplist .x')).toHaveCount(0);
+    await expect(page.locator('#view .wplist .x')).toHaveCount(1);
     await page.getByRole('link', { name: 'Edit' }).click();
     await expect(page.locator('#wp .wpf')).toHaveCount(1);
   });
@@ -70,5 +70,54 @@ test.describe('Without file storage', () => {
     await open(page);
     await startPaper(page, 'Maths', 'Paper 4');
     await expect(page.locator('#wp .wpdrop')).toHaveCount(0);
+  });
+
+});
+
+test.describe('Uploading to a saved paper', () => {
+  test('a saved paper has Upload the PDF where Find this paper online was', async ({ page }) => {
+    await open(page);
+    await startPaper(page, 'Maths', 'Paper 4', '2023');
+    await fillQuestion(page, 0, { got: 1, max: 4 });
+    await savePaper(page);
+    const up = page.locator('#view [data-act=pfilePick]');
+    await expect(up).toHaveText('Upload the PDF');
+    await expect(page.locator('#view .wplist')).toHaveCount(0);
+    const chooser = page.waitForEvent('filechooser');
+    await up.click();
+    await (await chooser).setFiles([{ name: 'J560-04 June 2023.pdf', mimeType: 'application/pdf', buffer: PDF }, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+    await expect(page.locator('#view .wplist .wpf')).toHaveCount(1);
+    await expect(page.locator('#view .wplist')).toContainText('J560-04 June 2023.pdf');
+    await expect(up).toHaveText('Add another file');
+    // kept with the paper
+    await page.locator('nav.tabs a[href="#papers"]').click();
+    await page.locator('tbody tr').first().click();
+    await expect(page.locator('#view .wplist .wpf')).toHaveCount(1);
+    // and in the editor
+    await page.getByRole('link', { name: 'Edit paper' }).click();
+    await expect(page.locator('#wp .wpf')).toHaveCount(1);
+  });
+
+  test('on a saved paper, files can be dropped anywhere and removed after a check', async ({ page }) => {
+    await open(page);
+    await startPaper(page, 'Physics', 'Paper 1');
+    await fillQuestion(page, 0, { got: 2, max: 5 });
+    await savePaper(page);
+    await page.evaluate(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array([37, 80, 68, 70])], 'scan.pdf', { type: 'application/pdf' }));
+      const h1 = document.querySelector('#view h1')!;
+      h1.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      h1.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    });
+    await expect(page.locator('#view .wplist .wpf')).toHaveCount(1);
+    await expect(page.locator('#toast')).toContainText('Added to the paper');
+    await page.getByRole('button', { name: 'Remove scan.pdf' }).click();
+    await page.locator('dialog [data-r="0"]').click();
+    await expect(page.locator('#view .wplist .wpf')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Remove scan.pdf' }).click();
+    await page.locator('dialog [data-r="1"]').click();
+    await expect(page.locator('#view .wplist')).toHaveCount(0);
+    await expect(page.locator('#view [data-act=pfilePick]')).toHaveText('Upload the PDF');
   });
 });

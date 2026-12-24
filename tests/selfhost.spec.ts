@@ -236,3 +236,27 @@ test('whole papers: real PDFs are stored and private, fake ones refused', async 
   await signIn(friend, 'friend');
   expect(await friend.evaluate(async u => (await fetch(u)).status, r.url)).toBe(404);
 });
+
+test('a saved paper takes its PDF and changes, and keeps them after a reload', async ({ page }) => {
+  await signIn(page, 'owner');
+  await page.locator('header').getByRole('link', { name: 'Log a paper' }).click();
+  await page.locator('#ed button.chip', { hasText: 'Chemistry' }).click();
+  await page.locator('[data-act=dpaper]').first().click();
+  const row = page.locator('.qrow').first();
+  await row.locator('[data-f=got]').fill('1'); await row.locator('[data-f=max]').fill('4');
+  await page.click('[data-act=save]');
+  await expect(page.locator('#view [data-act=pfilePick]')).toHaveText('Upload the PDF');
+  await page.locator('input[data-pfile]').setInputFiles({ name: 'chem paper 1.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
+  await expect(page.locator('#view .wplist .wpf')).toHaveCount(1);
+  const href = await page.locator('#view .wplist a').getAttribute('href');
+  await page.getByRole('row', { name: /^Change question/ }).first().click();
+  await page.locator('.qrow').first().locator('[data-f=got]').fill('3');
+  await page.click('[data-act=save]');
+  await expect(page.locator('.figs')).toContainText('3/4');
+  await page.reload();
+  await expect(page.locator('#sync')).toContainText('Synced');
+  await expect(page.locator('.figs')).toContainText('3/4');
+  await expect(page.locator('#view .wplist a')).toHaveText('chem paper 1.pdf');
+  const r = await page.evaluate(async u => { const x = await fetch(u!); return [x.status, x.headers.get('content-type')]; }, href);
+  expect(r).toEqual([200, 'application/pdf']);
+});

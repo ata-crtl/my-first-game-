@@ -551,6 +551,10 @@ function render() {
   if (S.route === 'progress' || S.route === 'overview') drawCharts();
   paintTimer();
   if ((S.route === 'log' || S.route === 'edit') && S.draft) syncAllRows();
+  if (S.route === 'edit' && S.editFocus) {
+    const row = $(`.qrow[data-q="${CSS.escape(S.editFocus)}"]`); S.editFocus = null;
+    if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('flash'); row.querySelector('[data-f=got]')?.focus({ preventScroll: true }); }
+  }
 }
 
 // ---------- overview ----------
@@ -890,8 +894,9 @@ const FILE_MAX = 25 * 1024 * 1024, FILE_COUNT = 20;
 const ICON_CLIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 12.5l6-6a3 3 0 0 1 4.2 4.2l-7.8 7.8a5 5 0 0 1-7.1-7.1l7.3-7.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const ICON_DOC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.8h8l4 4v14.4H6zM14 2.8v4h4M9 12h6M9 15.5h6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
 const fileSize = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round((n || 0) / 1024)) + ' KB';
-function wpChips(files, editable) {
-  return files.map(f => `<span class="wpf">${ICON_DOC}<a href="/_blob/${encodeURIComponent(f.id)}" target="_blank" rel="noopener" title="Open ${esc(f.name)}">${esc(f.name)}</a><span class="xs mut">${f.kind === 'pdf' ? 'PDF' : 'Photo'} · ${fileSize(f.size)}</span>${editable ? `<button type="button" class="x" data-act="rmFile" data-id="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">×</button>` : ''}</span>`).join('');
+const ICON_PEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l1-4.6L15.6 4.8a2 2 0 0 1 2.8 0l.8.8a2 2 0 0 1 0 2.8L9.1 18.5ZM13.6 6.8l3.6 3.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+function wpChips(files, editable, pid) {
+  return files.map(f => `<span class="wpf">${ICON_DOC}<a href="/_blob/${encodeURIComponent(f.id)}" target="_blank" rel="noopener" title="Open ${esc(f.name)}">${esc(f.name)}</a><span class="xs mut">${f.kind === 'pdf' ? 'PDF' : 'Photo'} · ${fileSize(f.size)}</span>${editable ? `<button type="button" class="x" data-act="${pid ? 'rmPFile' : 'rmFile'}"${pid ? ` data-p="${esc(pid)}"` : ''} data-id="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">×</button>` : ''}</span>`).join('');
 }
 function wpHtml(d) {
   if (!S.assets) return '';
@@ -909,25 +914,52 @@ async function addPaperFiles(list) {
   d._uploading = (d._uploading || 0) + files.length; refreshWp();
   let added = 0;
   for (const f of files) {
-    try {
-      const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
-      if (!pdf && !/^image\//.test(f.type)) throw { code: 'unsupported_type', message: `${f.name} isn't a PDF or a photo` };
-      if (pdf && f.size > FILE_MAX) throw { code: 'too_big' };
-      const blob = pdf ? (f.type === 'application/pdf' ? f : new Blob([f], { type: 'application/pdf' })) : await shrink(f, 2400);
-      const res = await S.assets.upload(blob);
-      d.files.push({ id: res.id, name: String(f.name || (pdf ? 'paper.pdf' : 'page.jpg')).slice(0, 80), kind: pdf ? 'pdf' : 'img', size: res.sizeBytes || blob.size });
-      d.newAssets.push(res.id); added++;
-    } catch (e) {
-      toast(e?.code === 'too_big' ? `${f.name} is over 25 MB – try a smaller scan` : e?.code === 'unsupported_type' ? (e.message || 'Use a PDF or a photo') : e?.code === 'quota_exceeded' ? 'Storage is full – remove some files first' : `Couldn't upload ${f.name}`);
-    }
+    try { const rec = await uploadPaperFile(f); d.files.push(rec); d.newAssets.push(rec.id); added++; } catch (e) { fileErr(f, e); }
     d._uploading--; persistDraft(); refreshWp();
   }
   if (added) toast(added === 1 ? 'Added to the paper' : `${added} files added to the paper`);
 }
+async function uploadPaperFile(f) {
+  const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+  if (!pdf && !/^image\//.test(f.type)) throw { code: 'unsupported_type', message: `${f.name} isn't a PDF or a photo` };
+  if (pdf && f.size > FILE_MAX) throw { code: 'too_big' };
+  const blob = pdf ? (f.type === 'application/pdf' ? f : new Blob([f], { type: 'application/pdf' })) : await shrink(f, 2400);
+  const res = await S.assets.upload(blob);
+  return { id: res.id, name: String(f.name || (pdf ? 'paper.pdf' : 'page.jpg')).slice(0, 80), kind: pdf ? 'pdf' : 'img', size: res.sizeBytes || blob.size };
+}
+const fileErr = (f, e) => toast(e?.code === 'too_big' ? `${f.name} is over 25 MB – try a smaller scan` : e?.code === 'unsupported_type' ? (e.message || 'Use a PDF or a photo') : e?.code === 'quota_exceeded' ? 'Storage is full – remove some files first' : `Couldn't upload ${f.name}`);
+// Upload the paper (a PDF or photos of its pages) straight onto a saved paper.
+const paperUp = new Map();
+async function attachToPaper(pid, list) {
+  const p = S.papers.get(pid); if (!p || !S.assets) return;
+  const all = [...(list || [])], files = all.slice(0, Math.max(0, FILE_COUNT - (p.files || []).length));
+  if (!files.length) { if (all.length) toast(`Up to ${FILE_COUNT} files per paper`); return; }
+  const redraw = () => { if (S.route === 'paper' && S.arg === pid) render(); };
+  paperUp.set(pid, (paperUp.get(pid) || 0) + files.length); redraw();
+  const added = [];
+  for (const f of files) {
+    try { added.push(await uploadPaperFile(f)); } catch (e) { fileErr(f, e); }
+    paperUp.set(pid, paperUp.get(pid) - 1);
+  }
+  if (!paperUp.get(pid)) paperUp.delete(pid);
+  const cur = S.papers.get(pid);
+  if (added.length && !cur) added.forEach(x => S.assets.delete(x.id).catch(() => {}));
+  else if (added.length) {
+    const np = clone(cur); np.files = [...(np.files || []), ...added];
+    try { await Store.putPaper(np); toast(added.length === 1 ? 'Added to the paper' : `${added.length} files added to the paper`); }
+    catch (e) { added.forEach(x => S.assets.delete(x.id).catch(() => {})); saveErr(e); }
+  }
+  redraw();
+}
 // Drop files onto the "Attach the whole paper" line (or its list).
-document.addEventListener('dragover', e => { const z = e.target.closest?.('#wpdrop'); if (z && S.assets && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); z.classList.add('over'); } });
+const dropZone = e => e.target.closest?.('#wpdrop') || (S.route === 'paper' && S.papers.has(S.arg) ? document.body : null);
+document.addEventListener('dragover', e => { const z = dropZone(e); if (z && S.assets && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); if (z.id === 'wpdrop') z.classList.add('over'); } });
 document.addEventListener('dragleave', e => { const z = e.target.closest?.('#wpdrop'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
-document.addEventListener('drop', e => { const z = e.target.closest?.('#wpdrop'); if (!z) return; e.preventDefault(); z.classList.remove('over'); addPaperFiles(e.dataTransfer?.files); });
+document.addEventListener('drop', e => {
+  const z = dropZone(e); if (!z || !S.assets) return;
+  e.preventDefault(); z.classList.remove('over');
+  if (S.route === 'paper') attachToPaper(S.arg, e.dataTransfer?.files); else if (z.id === 'wpdrop') addPaperFiles(e.dataTransfer?.files);
+});
 async function handlePhoto(input) {
   const file = input.files?.[0]; input.value = '';
   if (!file || !S.assets) return;
@@ -955,32 +987,6 @@ async function handlePhoto(input) {
 
 // ---------- Claude helpers ----------
 function examLine(p, s, pd) { return `${s.board} GCSE ${s.name} (specification ${s.code}${s.tier ? ', ' + s.tier + ' tier' : ''}), ${pd ? pd.name + (pd.ref ? ' – component ' + pd.ref : '') : p.paperName || 'paper'}, ${seriesLabel(p)} series`; }
-function searchLinks(p, s, pd, qLabel) {
-  const base = `${s.board} GCSE ${s.name} ${pd?.ref || s.code} ${p.kind === 'past' ? seriesLabel(p) : ''}`.replace(/\s+/g, ' ').trim();
-  const g = t => 'https://www.google.com/search?q=' + encodeURIComponent(t);
-  return `<a href="${g(base + ' question paper pdf')}" target="_blank" rel="noopener">Search for the question paper</a> · <a href="${g(base + ' mark scheme pdf')}" target="_blank" rel="noopener">Search for the mark scheme</a>${qLabel ? '' : ''}`;
-}
-// "Find this paper online" on a saved paper: links to its question paper, mark scheme and examiner report.
-async function findPaperOnline(p, out) {
-  const s = subj(p.subjectId), pd = paperDef(p);
-  if (!s || !out) return;
-  if (p.kind !== 'past' || !p.year) { out.innerHTML = `<div class="ai">Claude can find past papers by series. Set the type to “Past paper” and choose the year first.<span>${searchLinks(p, s, pd)}</span></div>`; return; }
-  out.innerHTML = `<div class="ai"><b>Searching for ${esc(examLine(p, s, pd))}…</b><span class="sm mut">This can take up to a minute.</span></div>`;
-  const prompt = `I'm a UK GCSE student. Find this past exam paper online: ${examLine(p, s, pd)}.${pd?.max ? ' The paper is out of ' + pd.max + ' marks.' : ''}
-Search for the official question paper, mark scheme and examiner report (the exam board's website or a trusted past-paper archive such as Physics & Maths Tutor).
-Reply with only JSON: {"questionPaperUrl": "https://… or empty", "markSchemeUrl": "https://… or empty", "examinerReportUrl": "https://… or empty", "note": "short note", "confidence": "high, medium or low"}`;
-  try {
-    const r = await S.sample.json(prompt, { webSearch: true, cache: { gcTime: 864e5 } });
-    if (!out.isConnected) return;
-    const links = [['Question paper', r?.questionPaperUrl], ['Mark scheme', r?.markSchemeUrl], ['Examiner report', r?.examinerReportUrl]].map(([n, u]) => [n, safeUrl(u)]).filter(x => x[1]);
-    out.innerHTML = `<div class="ai">${links.length ? `<span>${links.map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n}</a>`).join(' · ')}</span>` : '<span>Claude couldn\'t find a direct link.</span>'}
-      ${r?.note ? '<span class="sm mut note"></span>' : ''}
-      <span class="xs mut">Found by Claude with web search${['high', 'medium', 'low'].includes(r?.confidence) ? ' – ' + r.confidence + ' confidence' : ''}. Check the links before relying on them. ${searchLinks(p, s, pd)}</span></div>`;
-    if (r?.note) out.querySelector('.note').textContent = String(r.note);
-  } catch (e) {
-    const m = aiErr(e); out.innerHTML = m ? `<div class="ai">${esc(m)}<span>${searchLinks(p, s, pd)}</span></div>` : '';
-  }
-}
 async function findBounds() {
   const d = S.draft, s = subj(d.subjectId), pd = s?.papers.find(p => p.id === d.paperId), out = $('#bdout');
   if (!s || !pd) return toast('Pick the subject and paper first');
@@ -1148,22 +1154,21 @@ function vPaper() {
   return `<section class="band"><div class="wrap hero">
     <div><p class="sm mut">${dot(p.subjectId)} ${esc(s.name)} · ${esc(subjCode(s))} · ${esc(seriesLabel(p))} · sat ${esc(fmtDay(p.date))}${cond ? ' · ' + cond : ''}</p><h1>${esc(paperName(p))}</h1>
       <p class="lede">${lostTopics.length ? 'Most marks lost on ' + lostTopics.map(x => `<b>${esc(x.t)}</b> (−${r1(x.l)})`).join(', ') + '.' : p.quick ? 'Logged as a total score only.' : p.wrongOnly && sc.max && sc.got < sc.max ? 'Logged as a total – add the questions you lost marks on to see which topics to fix.' : sc.max && sc.got >= sc.max ? 'Full marks – nothing to fix.' : 'No marks lost – nice.'}</p>
-      <div class="chips" style="margin-top:16px"><a class="btn pri" href="#edit-${esc(p.id)}">Edit</a>${S.sample && p.kind === 'past' && p.year ? `<button class="btn" data-act="findPaper" data-p="${esc(p.id)}">Find this paper online</button>` : ''}<button class="btn" data-act="delPaper" data-p="${esc(p.id)}">Delete</button></div>
-      <div id="paperai" style="margin-top:12px"></div></div>
+      <div class="chips" style="margin-top:16px"><a class="btn pri" href="#edit-${esc(p.id)}">${ICON_PEN}Edit paper</a>${S.assets ? `<button type="button" class="btn" data-act="pfilePick">${ICON_CLIP}${p.files?.length ? 'Add another file' : 'Upload the PDF'}</button><input type="file" accept="application/pdf,image/*" multiple data-pfile="${esc(p.id)}" hidden aria-label="Upload the paper as a PDF or photos">` : ''}<button class="btn" data-act="delPaper" data-p="${esc(p.id)}">Delete</button></div></div>
     <div class="figs"><div class="fig"><b class="num">${sc.got}/${sc.max}</b><span>marks</span></div><div class="fig"><b>${sc.pct ?? '–'}%</b><span>score</span></div>
       <div class="fig" style="display:flex;gap:12px;align-items:center">${gradeHtml(sc.grade, 'lg')}<span>${sc.grade ? 'grade' : 'add boundaries to see a grade'}</span></div>
       <div class="fig"><b>${sc.next ? sc.next.need : '–'}</b><span>${sc.next ? 'marks to a ' + esc(sc.next.grade) : sc.grade ? 'top grade reached' : 'marks to next grade'}</span></div></div>
   </div></section>
-  ${p.files?.length ? `<section class="section"><div class="wrap"><div class="wplist">${'<span class="wph">' + ICON_CLIP + 'The paper</span>'}${wpChips(p.files, false)}</div></div></section>` : ''}
+  ${p.files?.length || paperUp.get(p.id) ? `<section class="section"><div class="wrap"><div class="wplist" id="wpdrop" data-p="${esc(p.id)}"><span class="wph">${ICON_CLIP}The paper</span>${wpChips(p.files || [], !!S.assets, p.id)}${paperUp.get(p.id) ? `<span class="wpf busy" role="status">Uploading ${paperUp.get(p.id) === 1 ? 'a file' : paperUp.get(p.id) + ' files'}…</span>` : ''}</div></div></section>` : ''}
   ${rows.length ? `<section class="section"><div class="wrap">
     ${Object.keys(acc).length ? `<div class="sechead"><h2>Why you lost marks</h2></div>${tallBar(acc)}${detailHtml(detailTotals(rows))}<div style="height:28px"></div>` : ''}
-    <div class="sechead"><h2>${p.wrongOnly ? 'Questions you lost marks on' : 'Question by question'}</h2></div>
-    <table class="stack"><thead><tr><th>Question</th><th>Topic</th><th class="r">Marks</th><th>Why marks were lost</th><th>Redo</th></tr></thead><tbody>
+    <div class="sechead"><h2>${p.wrongOnly ? 'Questions you lost marks on' : 'Question by question'}</h2><p class="mut">Tap a question to change it.</p></div>
+    <table class="stack qedit"><thead><tr><th>Question</th><th>Topic</th><th class="r">Marks</th><th>Why marks were lost</th><th>Redo</th><th><span class="vh">Change</span></th></tr></thead><tbody>
     ${(p.questions || []).map(q => { const lost = num(q.max) != null && num(q.got) != null ? num(q.max) - num(q.got) : 0;
-      return `<tr><td><b>${esc(q.q)}</b></td><td>${esc(q.topic || '–')}${q.note ? `<div class="xs mut">${esc(q.note)}</div>` : ''}${q.photos?.length ? `<div class="photos" style="margin-top:6px">${q.photos.map(ph => `<img src="/_blob/${encodeURIComponent(ph.id)}" alt="${ph.kind === 'answer' ? 'Your answer' : 'The question'}" data-act="viewImg" loading="lazy" style="width:56px;height:56px">`).join('')}</div>` : ''}</td>
+      return `<tr class="click" data-act="editQ" data-p="${esc(p.id)}" data-q="${esc(q.id)}" tabindex="0" aria-label="Change question ${esc(q.q)}"><td><b>${esc(q.q)}</b></td><td>${esc(q.topic || '–')}${q.note ? `<div class="xs mut">${esc(q.note)}</div>` : ''}${q.photos?.length ? `<div class="photos" style="margin-top:6px">${q.photos.map(ph => `<img src="/_blob/${encodeURIComponent(ph.id)}" alt="${ph.kind === 'answer' ? 'Your answer' : 'The question'}" data-act="viewImg" loading="lazy" style="width:56px;height:56px">`).join('')}</div>` : ''}</td>
       <td class="r num">${q.got ?? '–'}/${q.max ?? '–'}${lost > 0 ? ` <span class="down">−${r1(lost)}</span>` : ''}</td>
       <td>${(q.why || []).map(w => `<span class="tag red">${esc(reasonLabel(w))}</span>`).join('')}</td>
-      <td>${q.redo ? (q.done ? 'Redone ✓' : 'To redo') : ''}</td></tr>`; }).join('')}
+      <td>${q.redo ? (q.done ? 'Redone ✓' : 'To redo') : ''}</td><td class="r"><span class="pen">${ICON_PEN}</span></td></tr>`; }).join('')}
     </tbody></table></div></section>` : ''}
   ${p.notes ? `<section class="section"><div class="wrap"><h2>Notes</h2><p style="margin-top:8px;white-space:pre-wrap">${esc(p.notes)}</p></div></section>` : ''}`;
 }
@@ -1429,7 +1434,16 @@ const acts = {
   viewImg: a => openDlg(`<div class="dlg imgview"><header><h2>${esc(a.alt)}</h2><button type="button" class="x" data-act="close" aria-label="Close">×</button></header><div class="body"><img src="${esc(a.getAttribute('src'))}" alt="${esc(a.alt)}"></div></div>`),
   tagPhoto: a => { const [row, q] = rowQ(a); if (q) tagFromPhoto(q, row.querySelector('.aiq')); },
   findBounds: () => findBounds(),
-  findPaper: a => { const p = S.papers.get(a.dataset.p); if (p) findPaperOnline(p, $('#paperai')); },
+  editQ: a => { S.editFocus = a.dataset.q; location.hash = 'edit-' + a.dataset.p; },
+  pfilePick: () => $('input[data-pfile]')?.click(),
+  rmPFile: async a => {
+    const p = S.papers.get(a.dataset.p), id = a.dataset.id, f = (p?.files || []).find(x => x.id === id); if (!f) return;
+    if (!(await ask('Remove this file?', `${f.name} will be removed from this paper.`, 'Remove'))) return;
+    const cur = S.papers.get(p.id); if (!cur) return;
+    const np = clone(cur); np.files = (np.files || []).filter(x => x.id !== id);
+    try { await Store.putPaper(np); S.assets?.delete(id).catch(() => {}); toast('File removed'); } catch (e) { saveErr(e); }
+    if (S.route === 'paper') render();
+  },
   save: async a => {
     const d = S.draft; if (!d) return;
     if (!d.subjectId) return toast('Pick a subject first');
@@ -1534,7 +1548,7 @@ document.addEventListener('click', e => {
   f(a, e);
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.matches('tr[data-act]')) acts.openPaper(e.target);
+  if (e.key === 'Enter' && e.target.matches('tr[data-act]')) acts[e.target.dataset.act]?.(e.target);
   if (e.key === 'Enter' && e.target.matches('.qrow [data-f=max]')) { e.preventDefault(); const nx = e.target.closest('.qrow').nextElementSibling; if (nx) nx.querySelector('[data-f=got]').focus(); else { const q = addQuestions(1); $(`.qrow[data-q="${q.id}"] .topic`)?.focus(); } }
 });
 document.addEventListener('input', e => {
@@ -1575,6 +1589,7 @@ document.addEventListener('change', e => {
   }
   if (t.matches('input[data-photo]')) return handlePhoto(t);
   if (t.matches('input[data-wp]')) { addPaperFiles(t.files); t.value = ''; return; }
+  if (t.matches('input[data-pfile]')) { attachToPaper(t.dataset.pfile, t.files); t.value = ''; return; }
   if (d && t.dataset.f === 'redo') { const [, q] = rowQ(t); if (q) { q.redo = t.checked; q.redoTouched = true; persistDraft(); } return; }
   if (d && t.dataset.d && (t.tagName === 'SELECT' || t.type === 'checkbox')) {
     d[t.dataset.d] = t.type === 'checkbox' ? t.checked : t.value;

@@ -465,6 +465,18 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
   .fp{flex:none}
   .fbar .fp select{max-width:200px}
 }
+/* ===== saved paper: icons on buttons, questions you can tap to change ===== */
+.btn>svg{width:17px;height:17px;flex:none;margin-left:-4px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+table.qedit tr.click{cursor:pointer}
+table.qedit .pen{display:inline-flex;color:#8b7558;opacity:.55;transition:opacity .15s,color .15s}
+table.qedit .pen svg{width:19px;height:19px}
+table.qedit tr.click:hover .pen,table.qedit tr.click:focus-visible .pen{opacity:1;color:#7a1f24}
+table.qedit tr.click:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+@media (max-width:600px){table.qedit td:last-child{display:none}}
+.qrow.flash{animation:qflash 1.8s ease-out}
+@keyframes qflash{0%,30%{background:rgba(201,167,90,.32)}100%{background:transparent}}
+@media (prefers-reduced-motion:reduce){.qrow.flash{animation:none;outline:2px solid #c9a75a}}
 @media (max-width:560px){.streakb span{display:none}.addpart{margin-left:18px}.addpart::before{left:-12px;width:8px}.qrow.part{margin-left:18px}.qrow.part::before{left:-12px;width:8px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
