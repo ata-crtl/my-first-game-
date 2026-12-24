@@ -3,7 +3,7 @@
 //    owner's own Claude plan (sign in once with `claude`);
 //  - everyone else adds their own Anthropic API key, used only for their account.
 'use strict';
-const { spawn, execFileSync } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const fs = require('fs'), path = require('path'), os = require('os');
 const Anthropic = require('@anthropic-ai/sdk');
 
@@ -16,16 +16,16 @@ const TIMEOUT_MS = 4 * 60e3;
 class AiError extends Error { constructor(code, message) { super(message || code); this.code = code; } }
 
 // ---------- Claude Code (owner only) ----------
-function findClaude() {
+// Looked for in the background, so the tracker answers straight away even on a slow server.
+const versionOf = bin => new Promise(ok => execFile(bin, ['--version'], { timeout: 15000, encoding: 'utf8' }, (e, out) => ok(e ? null : String(out).trim())));
+async function findClaude() {
   const tries = [process.env.CLAUDE_BIN, path.join(os.homedir(), '.local/bin/claude'), path.join(os.homedir(), '.claude/local/claude'), 'claude'].filter(Boolean);
-  for (const bin of tries) {
-    try { const v = execFileSync(bin, ['--version'], { timeout: 15000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); return { bin, version: v }; }
-    catch {}
-  }
+  for (const bin of tries) { const v = await versionOf(bin); if (v) return { bin, version: v }; }
   return null;
 }
-let claudeCode = findClaude();
-const recheck = () => { claudeCode = findClaude(); return claudeCode; };
+let claudeCode = null, checking = null;
+const recheck = () => checking || (checking = findClaude().then(c => { claudeCode = c; checking = null; return c; }));
+const ready = recheck();
 
 let codeRunning = 0;
 function runClaudeCode({ prompt, images, web, onText, signal, workDir }) {
@@ -147,4 +147,4 @@ function cleanImages(list) {
   });
 }
 
-module.exports = { AiError, runClaudeCode, runApi, checkKey, parseJson, cleanImages, claudeCodeInfo: () => claudeCode, recheck, MODEL };
+module.exports = { AiError, runClaudeCode, runApi, checkKey, parseJson, cleanImages, claudeCodeInfo: () => claudeCode, recheck, ready, MODEL };

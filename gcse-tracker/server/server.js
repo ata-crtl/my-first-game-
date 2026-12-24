@@ -242,7 +242,7 @@ async function handle(req, res) {
     return send(res, 200, { open: config.openSignup, accounts: users.list.length, max: MAX_ACCOUNTS, invite: config.invite, photoMB: LIMIT.assetBytes / 1024 ** 2 });
   }
   if (p === '/api/ai/status' && m === 'GET') {
-    if (u.role === 'owner' && !ai.claudeCodeInfo()) ai.recheck();
+    if (u.role === 'owner' && !ai.claudeCodeInfo()) await ai.recheck();
     const k = keys[u.id];
     return send(res, 200, { route: aiRoute(u), owner: u.role === 'owner', claudeCode: u.role === 'owner' ? (ai.claudeCodeInfo()?.version || null) : undefined, hasKey: !!k, keyEnd: k ? k.slice(-4) : null, model: ai.MODEL });
   }
@@ -311,7 +311,6 @@ server.listen(PORT, HOST, () => {
   console.log(`\n  GCSE paper tracker is running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   console.log(config.openSignup ? '  Sign-ups: open to anyone (the owner can change this under Subjects).' : `  Invite code for new accounts: ${config.invite}`);
   console.log(`  ${users.list.length ? users.list.length + ' account(s) so far.' : 'No accounts yet: the first one you create becomes the owner.'}`);
-  const cc = ai.claudeCodeInfo();
-  console.log(cc ? `  Claude features for the owner's account: Claude Code ${cc.version}` : "  Claude Code wasn't found, so the owner's account can't use Claude features yet (see README.md).");
-  console.log(`  Data is kept in ${DATA}\n`);
+  console.log(`  Data is kept in ${DATA}`);
+  ai.ready.then(cc => console.log(cc ? `  Claude features for the owner's account: Claude Code ${cc.version}\n` : "  Claude Code wasn't found, so the owner's account can't use Claude features yet (see README.md).\n"));
 });
