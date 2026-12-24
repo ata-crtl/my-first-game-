@@ -120,4 +120,21 @@ test.describe('Uploading to a saved paper', () => {
     await expect(page.locator('#view .wplist')).toHaveCount(0);
     await expect(page.locator('#view [data-act=pfilePick]')).toHaveText('Upload the PDF');
   });
+
+  test('a file picked while the page redraws is still uploaded', async ({ page }) => {
+    await open(page);
+    await startPaper(page, 'Maths', 'Paper 5', '2022');
+    await fillQuestion(page, 0, { got: 2, max: 4 });
+    await savePaper(page);
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#view [data-act=pfilePick]').click();
+    const fc = await chooser;
+    // a sync redraws the paper page while the file is being chosen
+    await page.evaluate(() => { location.hash = 'papers'; });
+    await page.goBack();
+    await expect(page.locator('#view [data-act=pfilePick]')).toBeVisible();
+    await fc.setFiles({ name: 'paper 5.pdf', mimeType: 'application/pdf', buffer: PDF });
+    await expect(page.locator('#view .wplist .wpf')).toHaveCount(1);
+    await expect(page.locator('#view .wplist')).toContainText('paper 5.pdf');
+  });
 });

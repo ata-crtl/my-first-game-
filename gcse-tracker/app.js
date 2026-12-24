@@ -1177,7 +1177,7 @@ function vPaper() {
   return `<section class="band"><div class="wrap hero">
     <div><p class="sm mut">${dot(p.subjectId)} ${esc(s.name)} · ${esc(subjCode(s))} · ${esc(seriesLabel(p))} · sat ${esc(fmtDay(p.date))}${cond ? ' · ' + cond : ''}</p><h1>${esc(paperName(p))}</h1>
       <p class="lede">${lostTopics.length ? 'Most marks lost on ' + lostTopics.map(x => `<b>${esc(x.t)}</b> (−${r1(x.l)})`).join(', ') + '.' : p.quick ? 'Logged as a total score only.' : p.wrongOnly && sc.max && sc.got < sc.max ? 'Logged as a total – add the questions you lost marks on to see which topics to fix.' : sc.max && sc.got >= sc.max ? 'Full marks – nothing to fix.' : 'No marks lost – nice.'}</p>
-      <div class="chips" style="margin-top:16px"><a class="btn pri" href="#edit-${esc(p.id)}">${ICON_PEN}Edit paper</a>${S.assets ? `<button type="button" class="btn" data-act="pfilePick">${ICON_CLIP}${p.files?.length ? 'Add another file' : 'Upload the PDF'}</button><input type="file" accept="application/pdf,image/*" multiple data-pfile="${esc(p.id)}" hidden aria-label="Upload the paper as a PDF or photos">` : ''}<button class="btn" data-act="delPaper" data-p="${esc(p.id)}">Delete</button></div></div>
+      <div class="chips" style="margin-top:16px"><a class="btn pri" href="#edit-${esc(p.id)}">${ICON_PEN}Edit paper</a>${S.assets ? `<button type="button" class="btn" data-act="pfilePick" data-p="${esc(p.id)}">${ICON_CLIP}${p.files?.length ? 'Add another file' : 'Upload the PDF'}</button>` : ''}<button class="btn" data-act="delPaper" data-p="${esc(p.id)}">Delete</button></div></div>
     <div class="figs"><div class="fig"><b class="num">${sc.got}/${sc.max}</b><span>marks</span></div><div class="fig"><b>${sc.pct ?? '–'}%</b><span>score</span></div>
       <div class="fig" style="display:flex;gap:12px;align-items:center">${gradeHtml(sc.grade, 'lg')}<span>${sc.grade ? 'grade' : 'add boundaries to see a grade'}</span></div>
       <div class="fig"><b>${sc.next ? sc.next.need : '–'}</b><span>${sc.next ? 'marks to a ' + esc(sc.next.grade) : sc.grade ? 'top grade reached' : 'marks to next grade'}</span></div></div>
@@ -1498,7 +1498,13 @@ const acts = {
   tagPhoto: a => { const [row, q] = rowQ(a); if (q) tagFromPhoto(q, row.querySelector('.aiq')); },
   findBounds: () => findBounds(),
   editQ: a => { S.editFocus = a.dataset.q; location.hash = 'edit-' + a.dataset.p; },
-  pfilePick: () => $('input[data-pfile]')?.click(),
+  // The file box lives outside #view: if a sync redraws the page while you pick a file, the upload still goes ahead.
+  pfilePick: a => {
+    const pid = a.dataset.p; document.getElementById('pfile')?.remove();
+    const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/pdf,image/*', multiple: true, hidden: true, id: 'pfile' });
+    inp.addEventListener('change', () => { attachToPaper(pid, inp.files); setTimeout(() => inp.remove(), 0); });
+    document.body.append(inp); inp.click();
+  },
   rmPFile: async a => {
     const p = S.papers.get(a.dataset.p), id = a.dataset.id, f = (p?.files || []).find(x => x.id === id); if (!f) return;
     if (!(await ask('Remove this file?', `${f.name} will be removed from this paper.`, 'Remove'))) return;
@@ -1663,7 +1669,6 @@ document.addEventListener('change', e => {
   }
   if (t.matches('input[data-photo]')) return handlePhoto(t);
   if (t.matches('input[data-wp]')) { addPaperFiles(t.files); t.value = ''; return; }
-  if (t.matches('input[data-pfile]')) { attachToPaper(t.dataset.pfile, t.files); t.value = ''; return; }
   if (d && t.dataset.f === 'redo') { const [, q] = rowQ(t); if (q) { q.redo = t.checked; q.redoTouched = true; persistDraft(); } return; }
   if (d && t.dataset.d && (t.tagName === 'SELECT' || t.type === 'checkbox')) {
     d[t.dataset.d] = t.type === 'checkbox' ? t.checked : t.value;

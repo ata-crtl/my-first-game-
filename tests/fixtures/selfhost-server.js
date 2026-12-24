@@ -10,7 +10,7 @@ const kids = [
   spawn(process.execPath, [path.join(__dirname, 'mock-anthropic-api.js')], { env: { ...process.env, ...logs }, stdio: 'inherit' }),
   spawn(process.execPath, ['server.js'], {
     cwd: srv, stdio: 'inherit',
-    env: { ...process.env, ...logs, DATA_DIR: path.join(data, 'data'), PORT: '8790', HOST: '127.0.0.1', INVITE_CODE: 'test-invite',
+    env: { ...process.env, ...logs, DATA_DIR: path.join(data, 'data'), PORT: '8790', HOST: '127.0.0.1', OWNER_SETUP_CODE: 'test-setup',
       CLAUDE_BIN: path.join(__dirname, 'fake-claude.js'), ANTHROPIC_BASE_URL: 'http://127.0.0.1:8799', ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '' },
   }),
 ];

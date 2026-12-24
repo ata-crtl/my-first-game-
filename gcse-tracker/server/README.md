@@ -5,9 +5,10 @@ can use it without a Claude account. Everyone gets their own login and their own
 
 ## What's different from the claude.ai version
 
-- **Logins:** each account's papers, focus time and photos are private to it. By default people
-  need the invite code to sign up; the owner can switch to **Anyone can sign up** under
-  **Subjects → Sign-ups**. Either way the server limits spam and storage: 5 new accounts per
+- **Logins:** each account's papers, focus time and photos are private to it. Anyone with the
+  link can sign up – there's no invite code. Only the very first account, which becomes the
+  owner, needs a one-time setup code shown where the tracker was started, so a stranger can't
+  claim a brand-new tracker first. The server limits spam and storage: 5 new accounts per
   visitor per hour, 300 accounts (`MAX_ACCOUNTS`), 150 MB of photos and paper files (PDFs up to 25 MB) and 20 MB of papers per
   account, a hidden field that catches simple bots, and no new uploads when the disk is nearly full.
 - **Claude features** (Find online, finding grade boundaries, reading photos, Practise and the
@@ -48,8 +49,8 @@ can use it without a Claude account. Everyone gets their own login and their own
    ```
 
    The first start installs the Anthropic SDK. Open http://localhost:8787. The terminal shows
-   the **invite code** and whether Claude Code was found. Create your account first: the
-   first account becomes the owner.
+   a one-time **setup code** and whether Claude Code was found. Create your account first, with
+   that code: the first account becomes the owner. Nobody else needs a code.
 
 ## Share it with friends
 
@@ -58,8 +59,8 @@ can use it without a Claude account. Everyone gets their own login and their own
 ```
 
 The first time, this downloads Cloudflare's free tunnel tool into `bin/` (no `sudo` needed).
-It then prints a `https://….trycloudflare.com` address: send that and the invite code to your
-testers. The address changes each time you start it. If the tracker is already running in
+It then prints a `https://….trycloudflare.com` address: send that to your testers, who can
+sign up straight away. The address changes each time you start it. If the tracker is already running in
 another terminal, `--public` just adds the link to it.
 
 To install the tunnel tool system-wide instead (Debian/Ubuntu, Intel/AMD; on ARM use
@@ -122,7 +123,8 @@ This keeps the tracker online all the time at an address that never changes, suc
 
    Leave out `--import …` to start with no accounts. The script installs everything, keeps the
    tracker running (restarting it after crashes and reboots), gets an HTTPS certificate once the
-   domain points at the server, takes a daily backup and prints your address and invite code.
+   domain points at the server, takes a daily backup and prints your address (and, with no accounts yet, the one-time setup
+   code for your owner account).
 5. **Turn on your Claude features**, once: run `sudo -u tracker -H /srv/tracker/.local/bin/claude`,
    sign in with your Claude account, then type `/exit`.
 
@@ -150,7 +152,8 @@ sudo bash /srv/tracker/app/gcse-tracker/server/deploy/update.sh
 Set these before `./start.sh`, e.g. `PORT=9000 ./start.sh`:
 
 - `PORT`: the port (default 8787).
-- `INVITE_CODE`: choose the invite code yourself (otherwise one is generated and kept).
+- `OWNER_SETUP_CODE`: choose the one-time setup code for the first account yourself (otherwise one
+  is generated and shown when the tracker starts).
 - `HOST=0.0.0.0`: also allow other devices on your Wi-Fi to open `http://<this computer's IP>:8787`.
 - `DATA_DIR`: where data is kept (default `./data`).
 - `CLAUDE_BIN`: the path to `claude`, if it isn't found automatically.

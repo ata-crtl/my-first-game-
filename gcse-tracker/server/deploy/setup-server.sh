@@ -166,13 +166,15 @@ if [ -n "$MYIP" ] && [ "$DNSIP" != "$MYIP" ]; then
 else
   echo "DNS: $DOMAIN points to ${DNSIP:-?}"
 fi
-INVITE="$(node -p "require('$DATA/config.json').invite" 2>/dev/null || echo '(see: sudo journalctl -u gcse-tracker)')"
+SETUP="$(node -p "require('$DATA/config.json').setupCode || ''" 2>/dev/null || true)"
+if [ -n "$SETUP" ]; then ACCOUNTS="Setup code:     $SETUP   (only for your first account, which becomes the owner)"
+else ACCOUNTS="Sign-ups:       anyone with the link can make an account – no code needed"; fi
 
 cat <<EOF
 
 ────────────────────────────────────────────────────────────
   Your tracker:   https://$DOMAIN
-  Invite code:    $INVITE
+  $ACCOUNTS
   (The first account created becomes the owner. If you imported your laptop's data, you already are.)
 
   Turn on Claude features for your account, once:

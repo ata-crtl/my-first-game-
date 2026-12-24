@@ -4,10 +4,10 @@ import os from 'os';
 import path from 'path';
 
 // The self-hosted tracker (gcse-tracker/server): accounts, privacy, sync, photos and both Claude routes.
-// Started by tests/fixtures/selfhost-server.js with invite code "test-invite".
+// Started by tests/fixtures/selfhost-server.js with no accounts and the one-time setup code "test-setup".
 test.describe.configure({ mode: 'serial' });
 
-const PW = 'long password 1', INVITE = 'test-invite';
+const PW = 'long password 1', SETUP = 'test-setup';
 const GOOD_KEY = 'sk-ant-api03-goodkey000000000000000000000000';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const H = { 'x-tracker': '1', 'content-type': 'application/json' };
@@ -18,10 +18,10 @@ const lines = (f: string) => fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim(
 let n = 0;
 const asVisitor = (ctx: BrowserContext) => ctx.setExtraHTTPHeaders({ 'cf-connecting-ip': `10.9.${n >> 8}.${++n & 255}` });
 
-async function signUp(page: Page, name: string, invite = INVITE, pw = PW) {
+async function signUp(page: Page, name: string, pw = PW) {
   await page.goto('/');
   await page.click('[data-mode=up]');
-  await page.fill('#au', name); await page.fill('#ap', pw); await page.fill('#ai', invite);
+  await page.fill('#au', name); await page.fill('#ap', pw);
   await page.click('#ago');
 }
 async function signIn(page: Page, name: string, pw = PW) {
@@ -33,19 +33,35 @@ async function signIn(page: Page, name: string, pw = PW) {
 }
 const me = (page: Page) => page.evaluate(async () => (await (await fetch('/api/me')).json()).user);
 
-test.beforeAll(async () => {
-  // The first account becomes the owner.
-  const api = await request.newContext({ baseURL: 'http://127.0.0.1:8790', extraHTTPHeaders: { ...H, 'cf-connecting-ip': '10.8.0.1' } });
-  const r = await api.post('/api/signup', { data: { username: 'owner', password: PW, invite: INVITE } });
-  expect((await r.json()).user.role).toBe('owner');
-  await api.dispose();
+test.beforeAll(async ({ browser }) => {
+  // A brand-new tracker: only the first account, which becomes the owner, needs the one-time setup code.
+  const ctx = await browser.newContext({ baseURL: 'http://127.0.0.1:8790', extraHTTPHeaders: { 'cf-connecting-ip': '10.8.0.1' } });
+  const page = await ctx.newPage();
+  expect(await (await ctx.request.get('/api/signup-info')).json()).toEqual({ needsSetup: true });
+  await page.goto('/');
+  await expect(page.locator('#view h1')).toHaveText('Create your account');
+  await expect(page.locator('#asetup')).toBeVisible();
+  await page.fill('#au', 'owner'); await page.fill('#ap', PW); await page.fill('#asetup', 'wrong');
+  await page.click('#ago');
+  await expect(page.locator('#aerr')).toContainText('That setup code is not right');
+  await page.fill('#asetup', SETUP); await page.click('#ago');
+  await expect(page.locator('.whoami')).toHaveText('Signed in as owner');
+  expect((await me(page)).role).toBe('owner');
+  // From now on nobody needs a code.
+  expect(await (await ctx.request.get('/api/signup-info')).json()).toEqual({ needsSetup: false });
+  const r = await ctx.request.post('/api/signup', { headers: { 'x-tracker': '1' }, data: { username: 'nocode', password: PW, setup: SETUP } });
+  expect((await r.json()).user.role).toBe('member');
+  await ctx.close();
 });
 test.beforeEach(async ({ context }) => asVisitor(context));
 
-test('sign-up checks the invite code, username and password', async ({ page }) => {
-  await signUp(page, 'friend', 'wrong-code');
-  await expect(page.locator('#aerr')).toHaveText('That invite code is not right.');
-  await page.fill('#au', 'x!'); await page.fill('#ai', INVITE); await page.click('#ago');
+test('anyone can sign up with no code; usernames and passwords are checked', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#view h1')).toHaveText('Sign in');
+  await page.click('[data-mode=up]');
+  await expect(page.locator('#asetup, #ai')).toHaveCount(0);
+  await expect(page.getByText(/invite code/i)).toHaveCount(0);
+  await page.fill('#au', 'x!'); await page.fill('#ap', PW); await page.click('#ago');
   await expect(page.locator('#aerr')).toContainText('Usernames are 3–32');
   await page.fill('#au', 'friend'); await page.fill('#ap', 'short'); await page.click('#ago');
   await expect(page.locator('#aerr')).toContainText('at least 8 characters');
@@ -179,21 +195,19 @@ test('friends use their own API key, which is never shown again', async ({ page 
   await expect(page.locator('#akey')).toBeVisible();
 });
 
-test('the owner can open sign-ups to everyone, with limits against spam', async ({ page, browser }) => {
+test('the owner sees how many accounts there are; anyone can join, with limits against spam', async ({ page, browser }) => {
   await signIn(page, 'owner');
   await page.evaluate(() => { location.hash = 'subjects'; });
   const box = page.locator('#signupset');
-  await expect(box.locator('[data-open="0"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(box).toContainText('test-invite');
-  await box.locator('[data-open="1"]').click();
-  await expect(box.locator('[data-open="1"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(box).toContainText('Anyone with the link can make an account');
+  await expect(box).toContainText('accounts used');
+  await expect(box).toContainText('no invite code');
+  await expect(box.locator('[data-open]')).toHaveCount(0);
 
   // A newcomer needs no invite code.
   const visitor = await (await browser.newContext({ extraHTTPHeaders: { 'cf-connecting-ip': '10.6.0.1' } })).newPage();
   await visitor.goto('/');
   await visitor.click('[data-mode=up]');
-  await expect(visitor.locator('#ai')).toHaveCount(0);
+  await expect(visitor.locator('#asetup, #ai')).toHaveCount(0);
   await visitor.fill('#au', 'newcomer'); await visitor.fill('#ap', PW); await visitor.click('#ago');
   await expect(visitor.locator('.whoami')).toHaveText('Signed in as newcomer');
   expect((await me(visitor)).role).toBe('member');
@@ -207,15 +221,9 @@ test('the owner can open sign-ups to everyone, with limits against spam', async 
   });
   expect(codes).toEqual([400, 200, 200, 200, 429, 429]);
 
-  // Back to invite only.
-  await box.locator('[data-open="0"]').click();
-  await expect(box.locator('[data-open="0"]')).toHaveAttribute('aria-pressed', 'true');
-  const later = await (await browser.newContext({ extraHTTPHeaders: { 'cf-connecting-ip': '10.6.0.2' } })).newPage();
-  await later.goto('/');
-  await later.click('[data-mode=up]');
-  await expect(later.locator('#ai')).toBeVisible();
-  // Members can't change it.
-  expect(await visitor.evaluate(async () => (await fetch('/api/admin/signup', { method: 'PUT', headers: { 'x-tracker': '1', 'content-type': 'application/json' }, body: '{"open":true}' })).status)).toBe(403);
+  // Members can't see the account count, and the old sign-up switch is gone.
+  expect(await visitor.evaluate(async () => (await fetch('/api/admin/accounts')).status)).toBe(403);
+  expect(await visitor.evaluate(async () => (await fetch('/api/admin/signup', { method: 'PUT', headers: { 'x-tracker': '1', 'content-type': 'application/json' }, body: '{"open":false}' })).status)).toBe(404);
 });
 
 test('whole papers: real PDFs are stored and private, fake ones refused', async ({ page, browser }) => {
@@ -246,7 +254,9 @@ test('a saved paper takes its PDF and changes, and keeps them after a reload', a
   await row.locator('[data-f=got]').fill('1'); await row.locator('[data-f=max]').fill('4');
   await page.click('[data-act=save]');
   await expect(page.locator('#view [data-act=pfilePick]')).toHaveText('Upload the PDF');
-  await page.locator('input[data-pfile]').setInputFiles({ name: 'chem paper 1.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#view [data-act=pfilePick]').click();
+  await (await chooser).setFiles({ name: 'chem paper 1.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
   await expect(page.locator('#view .wplist .wpf')).toHaveCount(1);
   const href = await page.locator('#view .wplist a').getAttribute('href');
   await page.getByRole('row', { name: /^Change question/ }).first().click();

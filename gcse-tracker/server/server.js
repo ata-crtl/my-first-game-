@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Self-hosted GCSE paper tracker: serves the same app as the claude.ai version, with
-// accounts (invite code to sign up) and each person's papers stored privately on this machine.
+// accounts (anyone with the link can sign up) and each person's papers stored privately on this machine.
 // Needs Node.js 20 or newer, and `npm install` once (for the Anthropic SDK).
 'use strict';
 const http = require('http'), fs = require('fs'), fsp = fs.promises, path = require('path'), crypto = require('crypto');
@@ -40,12 +40,13 @@ function writeJson(file, obj) {
 }
 const F = { config: path.join(DATA, 'config.json'), users: path.join(DATA, 'users.json'), sessions: path.join(DATA, 'sessions.json'), keys: path.join(DATA, 'keys.json') };
 const config = readJson(F.config, {});
-if (process.env.INVITE_CODE) config.invite = process.env.INVITE_CODE;
-if (!config.invite) config.invite = crypto.randomBytes(6).toString('base64url');
-if (process.env.OPEN_SIGNUP === '1') config.openSignup = true;
-config.openSignup = !!config.openSignup;
-writeJson(F.config, config);
+delete config.invite; delete config.openSignup; // sign-ups no longer need an invite code
 const users = readJson(F.users, { list: [] });
+// Anyone can sign up. Only the very first account (which becomes the owner) needs a one-time setup code,
+// shown where the tracker was started, so a stranger can't claim a brand-new tracker first.
+if (users.list.length) delete config.setupCode;
+else config.setupCode = process.env.OWNER_SETUP_CODE || config.setupCode || crypto.randomBytes(6).toString('base64url');
+writeJson(F.config, config);
 const sessions = readJson(F.sessions, {});
 const keys = readJson(F.keys, {}); // uid -> that person's own Anthropic API key; never sent back to a browser
 for (const [k, s] of Object.entries(sessions)) if (s.exp < Date.now()) delete sessions[k];
@@ -147,14 +148,14 @@ async function handle(req, res) {
     const o = req.headers.origin;
     if (o && new URL(o).host !== req.headers.host) return fail(res, 403, 'Cross-site request refused', 'forbidden');
   }
-  if (p === '/api/signup-info' && m === 'GET') return send(res, 200, { open: config.openSignup });
+  if (p === '/api/signup-info' && m === 'GET') return send(res, 200, { needsSetup: !users.list.length });
   if (p === '/api/signup' && m === 'POST') {
     if (limited(req, 'auth', 10, 15 * 60e3)) return fail(res, 429, 'Too many attempts. Wait a few minutes.', 'resource_exhausted');
     if (limited(req, 'signup', 5, 60 * 60e3)) return fail(res, 429, 'Too many new accounts from here – try again later.', 'resource_exhausted');
-    const { username, password, invite, website } = (await readJsonBody(req, 4096)) || {};
+    const { username, password, setup, website } = (await readJsonBody(req, 4096)) || {};
     const name = String(username || '').trim().toLowerCase();
     if (website) return fail(res, 400, 'Couldn’t create that account.', 'invalid_argument'); // a field people never see: only bots fill it
-    if (!config.openSignup && String(invite || '') !== config.invite) return fail(res, 403, 'That invite code is not right.', 'forbidden');
+    if (!users.list.length && String(setup || '').trim() !== config.setupCode) return fail(res, 403, 'That setup code is not right. It was shown where the tracker was started.', 'forbidden');
     if (users.list.length >= MAX_ACCOUNTS) return fail(res, 403, 'This tracker is full right now – ask whoever runs it.', 'forbidden');
     if (!/^[a-z0-9_.-]{3,32}$/.test(name)) return fail(res, 400, 'Usernames are 3–32 letters, numbers, dots, dashes or underscores.', 'invalid_argument');
     if (typeof password !== 'string' || password.length < 8 || password.length > 200) return fail(res, 400, 'Passwords need at least 8 characters.', 'invalid_argument');
@@ -162,6 +163,7 @@ async function handle(req, res) {
     const salt = crypto.randomBytes(16).toString('hex');
     const u = { id: 'u_' + crypto.randomBytes(9).toString('hex'), username: name, salt, hash: (await scrypt(password, salt)).toString('hex'), role: users.list.length ? 'member' : 'owner', created: Date.now() };
     users.list.push(u); await writeJson(F.users, users);
+    if (config.setupCode) { delete config.setupCode; await writeJson(F.config, config); }
     await newSession(res, req, u);
     return send(res, 200, { user: publicUser(u) }, undefined, res.getHeaders());
   }
@@ -235,11 +237,9 @@ async function handle(req, res) {
       catch { return fail(res, 404, 'No such photo', 'not_found'); }
     }
   }
-  if (p === '/api/admin/signup') {
-    if (u.role !== 'owner') return fail(res, 403, 'Only the owner can change this', 'forbidden');
-    if (m === 'PUT') { const b = (await readJsonBody(req, 1024)) || {}; config.openSignup = !!b.open; await writeJson(F.config, config); }
-    else if (m !== 'GET') return fail(res, 405, 'Not allowed', 'invalid_argument');
-    return send(res, 200, { open: config.openSignup, accounts: users.list.length, max: MAX_ACCOUNTS, invite: config.invite, photoMB: LIMIT.assetBytes / 1024 ** 2 });
+  if (p === '/api/admin/accounts' && m === 'GET') {
+    if (u.role !== 'owner') return fail(res, 403, 'Only the owner can see this', 'forbidden');
+    return send(res, 200, { accounts: users.list.length, max: MAX_ACCOUNTS, photoMB: LIMIT.assetBytes / 1024 ** 2 });
   }
   if (p === '/api/ai/status' && m === 'GET') {
     if (u.role === 'owner' && !ai.claudeCodeInfo()) await ai.recheck();
@@ -309,7 +309,7 @@ server.on('error', e => {
 });
 server.listen(PORT, HOST, () => {
   console.log(`\n  GCSE paper tracker is running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
-  console.log(config.openSignup ? '  Sign-ups: open to anyone (the owner can change this under Subjects).' : `  Invite code for new accounts: ${config.invite}`);
+  console.log(config.setupCode ? `  Setup code for the first account, which becomes the owner: ${config.setupCode}\n  (Only needed once. After that anyone with the link can sign up – no code.)` : '  Sign-ups: anyone with the link can make an account.');
   console.log(`  ${users.list.length ? users.list.length + ' account(s) so far.' : 'No accounts yet: the first one you create becomes the owner.'}`);
   console.log(`  Data is kept in ${DATA}`);
   ai.ready.then(cc => console.log(cc ? `  Claude features for the owner's account: Claude Code ${cc.version}\n` : "  Claude Code wasn't found, so the owner's account can't use Claude features yet (see README.md).\n"));

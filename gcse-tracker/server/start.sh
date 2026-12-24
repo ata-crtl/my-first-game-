@@ -27,7 +27,7 @@ get_cloudflared() {
 tunnel() {
   echo
   echo "Opening a public link. In a few seconds a line with https://….trycloudflare.com appears below:"
-  echo "send that address and the invite code to your testers. Ctrl+C closes the link."
+  echo "send that address to your testers – they can sign up straight away. Ctrl+C closes the link."
   echo
   "$CLOUDFLARED" tunnel --no-autoupdate --url "http://127.0.0.1:${PORT}"
 }

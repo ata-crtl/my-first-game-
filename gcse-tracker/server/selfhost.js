@@ -169,18 +169,11 @@
   }
   async function fillSignupSettings(el) {
     const box = document.createElement('div'); box.id = 'signupset'; box.style.marginTop = '32px'; el.append(box);
-    const draw = async (change) => {
-      let st;
-      try { st = change === undefined ? await api('GET', '/api/admin/signup') : await api('PUT', '/api/admin/signup', { open: change }); }
-      catch (err) { box.innerHTML = `<h2>Sign-ups</h2><p class="warnline">${esc(err.message || "Couldn't load this.")}</p>`; return; }
-      box.innerHTML = `<h2>Sign-ups</h2><p class="mut" style="margin:8px 0 12px">${st.accounts} of ${st.max} accounts used.</p>
-        <div class="chips"><button type="button" class="chip" data-open="1" aria-pressed="${st.open}">Anyone can sign up</button><button type="button" class="chip" data-open="0" aria-pressed="${!st.open}">Invite code needed</button></div>
-        <p class="sm" style="margin-top:10px">${st.open
-          ? `Anyone with the link can make an account. To keep spam down: 5 new accounts per visitor per hour, ${st.max} accounts in all, ${st.photoMB} MB of photos and paper files each, and a trap that catches simple bots.`
-          : `People need the invite code <b>${esc(st.invite)}</b> to make an account.`}</p>`;
-      box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => draw(b.dataset.open === '1'));
-    };
-    draw();
+    let st;
+    try { st = await api('GET', '/api/admin/accounts'); }
+    catch (err) { box.innerHTML = `<h2>Accounts</h2><p class="warnline">${esc(err.message || "Couldn't load this.")}</p>`; return; }
+    box.innerHTML = `<h2>Accounts</h2><p class="mut" style="margin:8px 0 10px">${st.accounts} of ${st.max} accounts used.</p>
+      <p class="sm">Anyone with the link can make an account – no invite code. To keep spam down: 5 new accounts per visitor per hour, ${st.max} accounts in all, ${st.photoMB} MB of photos and paper files each, and a trap that catches simple bots.</p>`;
   }
   new MutationObserver(() => { const el = document.getElementById('aiset'); if (el && !el.dataset.ready) fillAiSettings(el); })
     .observe(document.getElementById('view'), { childList: true, subtree: true });
@@ -190,7 +183,7 @@
   style.textContent = `input[type=password]{font-size:17px;min-height:46px;border:1px solid var(--rule);border-radius:1px;background:#fdf9f0;color:#2a211b;padding:0 12px;width:100%;box-shadow:inset 0 1px 3px rgba(80,55,25,.14)}
 .whoami{font:italic 15px var(--bd);color:#c2b192}.hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}.authbox{max-width:480px;margin-top:22px}.authbox .chips{margin-bottom:6px}`;
   document.head.append(style);
-  let signupOpen = false;
+  let needsSetup = false;
   function showSignIn(mode = 'in', msg = '') {
     const st = $('#sync'); if (st) { st.className = ''; st.lastElementChild.textContent = 'Not signed in'; }
     $('#view').innerHTML = `<section class="band"><div class="wrap"><h1>${mode === 'in' ? 'Sign in' : 'Create your account'}</h1>
@@ -199,7 +192,7 @@
         <div class="chips"><button type="button" class="chip" data-mode="in" aria-pressed="${mode === 'in'}">Sign in</button><button type="button" class="chip" data-mode="up" aria-pressed="${mode === 'up'}">Create account</button></div>
         <label class="f">Username<input id="au" autofocus autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
         <label class="f">Password<input id="ap" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" required></label>
-        ${mode === 'up' && !signupOpen ? '<label class="f">Invite code<input id="ai" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><p class="sm mut">Ask whoever runs this tracker for the invite code.</p>' : ''}
+        ${mode === 'up' && needsSetup ? '<label class="f">Setup code<input id="asetup" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><p class="sm mut">This is the first account on this tracker, so it becomes the owner. The setup code was shown where the tracker was started (the terminal, or the install summary). Nobody needs a code after this.</p>' : ''}
         ${mode === 'up' ? '<div class="hp" aria-hidden="true"><label>Website<input id="aw" tabindex="-1" autocomplete="off"></label></div>' : ''}
         <p class="warnline" id="aerr" role="alert">${esc(msg)}</p>
         <div><button class="btn pri" id="ago">${mode === 'in' ? 'Sign in' : 'Create account'}</button></div>
@@ -210,7 +203,7 @@
       const go = $('#ago'); go.disabled = true; $('#aerr').textContent = '';
       try {
         const body = { username: $('#au').value, password: $('#ap').value };
-        if (mode === 'up') { body.invite = $('#ai')?.value.trim() || ''; body.website = $('#aw')?.value || ''; }
+        if (mode === 'up') { body.setup = $('#asetup')?.value.trim() || ''; body.website = $('#aw')?.value || ''; }
         const r = await api('POST', mode === 'in' ? '/api/login' : '/api/signup', body);
         start(r.user);
       } catch (err) { $('#aerr').textContent = err.message || 'Something went wrong – try again.'; go.disabled = false; }
@@ -226,6 +219,6 @@
     const s = document.createElement('script'); s.src = 'app.js'; document.body.append(s);
   }
   fetch('/api/me', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null)
-    .then(async j => { if (j?.user) return start(j.user); signupOpen = await fetch('/api/signup-info').then(r => r.json()).then(x => !!x.open).catch(() => false); showSignIn(); })
+    .then(async j => { if (j?.user) return start(j.user); needsSetup = await fetch('/api/signup-info').then(r => r.json()).then(x => !!x.needsSetup).catch(() => false); showSignIn(needsSetup ? 'up' : 'in'); })
     .catch(() => showSignIn('in', "Can't reach the tracker right now."));
 })();

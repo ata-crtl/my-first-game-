@@ -14,7 +14,7 @@ const last = {};
 for (const s of Object.values(sessions)) last[s.uid] = Math.max(last[s.uid] || 0, s.exp - 30 * 864e5);
 const size = dir => { let n = 0; try { for (const f of fs.readdirSync(dir)) n += fs.statSync(path.join(dir, f)).size; } catch {} return n; };
 const mb = n => (n / 1048576).toFixed(1) + ' MB';
-console.log(`\nSign-ups: ${config.openSignup ? 'open to anyone' : 'invite code needed (' + config.invite + ')'}   Accounts: ${users.length}\n`);
+console.log(`\nSign-ups: ${config.setupCode ? 'waiting for the owner account (setup code ' + config.setupCode + ')' : 'anyone with the link'}   Accounts: ${users.length}\n`);
 console.log('Username'.padEnd(22) + 'Role'.padEnd(8) + 'Joined'.padEnd(12) + 'Last sign-in'.padEnd(14) + 'Papers'.padStart(7) + '  ' + 'Files'.padStart(9) + '  API key');
 let totalFiles = 0;
 for (const u of users) {
