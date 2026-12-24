@@ -99,7 +99,7 @@ test.describe('Focus timer and study streak', () => {
     await page.click('#tgo');
     await page.clock.fastForward('01:30:10');
     await page.getByText('Mark it and log it').click();
-    await expect(page.locator('#ed button.chip[aria-pressed=true]')).toHaveText(['Maths', /Paper 4/]);
+    await expect(page.locator('#ed button.chip[aria-pressed=true]:is([data-act=dsubj], [data-act=dpaper])')).toHaveText(['Maths', /Paper 4/]);
   });
 
   test('the streak grows day by day and resets after a missed day', async ({ page }) => {

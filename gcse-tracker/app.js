@@ -37,7 +37,7 @@ const S = {
   papers: new Map(), plans: [], focus: new Map(), profile: normProfile(null),
   route: 'overview', arg: '', draft: null,
   sample: null, lim: null, assets: null, migrate: 0,
-  ui: Object.assign({ topicSubj: 'all', topicSort: 'lost', redoSubj: 'all', redoDone: false, paperSubj: 'all', planIdx: 0 }, lsGet(LS_UI) || {})
+  ui: Object.assign({ topicSubj: 'all', topicSort: 'lost', redoSubj: 'all', redoDone: false, paperSubj: 'all', planIdx: 0, logMode: 'all' }, lsGet(LS_UI) || {})
 };
 function normProfile(p) {
   p = p ? clone(p) : {};
@@ -104,9 +104,12 @@ function gradeFor(got, b, tier) {
 function score(p) {
   let got = 0, max = 0;
   if (p.quick) { got = num(p.total) ?? 0; max = num(p.outOf) ?? 0; }
+  else if (p.wrongOnly) { max = num(p.outOf) ?? paperDef(p)?.max ?? 0; got = num(p.total) ?? Math.max(0, max - lostOn(p)); }
   else for (const q of p.questions || []) { const m = num(q.max), g = num(q.got); if (m == null || g == null) continue; got += Math.min(g, m); max += m; }
   return { got: r1(got), max: r1(max), pct: max ? Math.round(got / max * 100) : null, ...gradeFor(got, p.bounds, subj(p.subjectId)?.tier) };
 }
+// Marks lost across a paper's logged questions.
+const lostOn = p => (p.questions || []).reduce((a, q) => { const m = num(q.max), g = num(q.got); return m == null || g == null ? a : a + Math.max(0, m - Math.min(g, m)); }, 0);
 function qrows(filter) {
   const out = [];
   for (const p of S.papers.values()) {
@@ -512,7 +515,7 @@ function spark(vals, sid) {
 }
 
 // ---------- editor ----------
-function newDraft(sid) { return { id: null, subjectId: sid || '', paperId: '', paperName: '', kind: 'past', year: '', month: 'June', label: '', date: today(), cond: 'timed', bounds: {}, quick: false, total: '', outOf: '', notes: '', questions: [], newAssets: [] }; }
+function newDraft(sid) { return { id: null, subjectId: sid || '', paperId: '', paperName: '', kind: 'past', year: '', month: 'June', label: '', date: today(), cond: 'timed', bounds: {}, quick: S.ui.logMode === 'total', wrongOnly: S.ui.logMode === 'wrong', total: '', outOf: '', notes: '', questions: [], newAssets: [] }; }
 function newQ(label, topic = '', max = '') { return { id: newId(), q: label, topic, got: '', max: max === '' ? '' : max, why: [], note: '', redo: false, done: false, photos: [] }; }
 function toDraft(p) {
   const d = Object.assign(newDraft(), clone(p));
@@ -529,7 +532,7 @@ function cleanPaper(d) {
   const b = {}; for (const g of GRADES) if (num(d.bounds[g]) != null) b[g] = num(d.bounds[g]);
   return {
     id: d.id || newId(), subjectId: d.subjectId, paperId: d.paperId, paperName: d.paperName || '', kind: d.kind, year: d.kind === 'past' ? d.year : '', month: d.kind === 'past' ? d.month : '', label: d.kind === 'past' ? '' : d.label,
-    date: d.date || today(), cond: d.cond, bounds: b, quick: !!d.quick, total: d.quick ? num(d.total) : null, outOf: d.quick ? num(d.outOf) : null, notes: d.notes || '',
+    date: d.date || today(), cond: d.cond, bounds: b, quick: !!d.quick, wrongOnly: !d.quick && !!d.wrongOnly, total: d.quick || d.wrongOnly ? num(d.total) : null, outOf: d.quick || d.wrongOnly ? num(d.outOf) : null, notes: d.notes || '',
     questions: d.quick ? [] : d.questions.filter(q => q.topic || num(q.got) != null || num(q.max) != null || q.photos.length || q.note).map(q => ({ id: q.id, q: q.q, topic: q.topic, got: num(q.got), max: num(q.max), why: q.why, note: q.note, redo: !!q.redo, done: !!q.done, tries: q.tries || 0, photos: q.photos || [] })),
     createdAt: d.createdAt || null
   };
@@ -569,10 +572,19 @@ function vEditor() {
 }
 function marksHtml(d, pd) {
   if (!d.paperId) return '<p class="mut">Choose which paper.</p>';
-  const q = `<label class="check"><input type="checkbox" data-d="quick" ${d.quick ? 'checked' : ''}> I only have the total score</label>`;
+  const mode = d.quick ? 'total' : d.wrongOnly ? 'wrong' : 'all';
+  const q = `<div class="chips logmode" role="group" aria-label="What are you logging?" style="margin:4px 0 12px">${[['all', 'Every question'], ['wrong', 'Only questions I lost marks on'], ['total', 'Just the total']].map(([m, l]) => `<button type="button" class="chip" data-act="lmode" data-m="${m}" aria-pressed="${mode === m}">${l}</button>`).join('')}</div>`;
   if (d.quick) return `<h3>Score</h3>${q}<div class="two" style="max-width:420px"><label class="f">Marks you got<input data-d="total" inputmode="decimal" value="${esc(d.total)}"></label><label class="f">Out of<input data-d="outOf" inputmode="decimal" value="${esc(d.outOf || pd?.max || '')}"></label></div><p class="sm mut">Totals show trends, but only question-level marks show which topics to fix.</p>`;
-  const plan = labelPlan(), prevQ = d.questions[d.questions.length - 1];
+  if (d.wrongOnly) return `<h3>Questions you lost marks on</h3>${q}
+    <div class="two" style="max-width:520px"><label class="f">Marks you got<input data-d="total" inputmode="decimal" value="${esc(d.total)}" placeholder="worked out for you"></label><label class="f">Out of<input data-d="outOf" inputmode="decimal" value="${esc(d.outOf || pd?.max || '')}"></label></div>
+    <p class="sm mut" style="margin:6px 0 14px">Log just the questions where you dropped marks. Your score is worked out as the paper total minus the marks you lost – or type your real total if you missed some out.</p>
+    ${questionsHtml(d)}`;
   return `<div class="sechead" style="margin-bottom:6px"><h3>Questions</h3>${pd?.qs ? '<button type="button" class="link" data-act="template">Use the standard question layout</button>' : ''}<button type="button" class="btn small" data-act="fillQs" data-needs-ai ${S.sample ? '' : 'hidden'}>Fill in the questions for me</button></div><div id="qfill"></div>${q}
+    ${questionsHtml(d)}`;
+}
+function questionsHtml(d) {
+  const plan = labelPlan(), prevQ = d.questions[d.questions.length - 1];
+  return `
     <div class="qhead" aria-hidden="true"><span>Question</span><span>Topic</span><span>Marks got / available</span><span></span></div>
     <div id="qlist">${d.questions.map(qRow).join('')}</div>
     <div class="addrow"><button type="button" class="btn small" data-act="addQ" id="addQ">+ Question ${esc(plan.next)}</button><button type="button" class="btn small ghost" data-act="addPart" id="addPart" ${plan.part ? '' : 'hidden'}>${esc(partText(plan, prevQ))}</button>
@@ -630,7 +642,9 @@ function syncTotals() {
   $('#tgr').textContent = s.grade ? 'Grade ' + s.grade : '';
   $('#tnx').textContent = s.next ? `${s.next.need} more ${s.next.need === 1 ? 'mark' : 'marks'} for ${s.next.grade === '8' ? 'an' : 'a'} ${s.next.grade}` : '';
   const w = $('#sumwarn');
-  if (w) w.textContent = !d.quick && pd?.max && s.max && s.max !== pd.max ? `Questions so far add up to ${s.max} marks; this paper is out of ${pd.max}.${s.max < pd.max ? ' Add the rest so your grade is accurate.' : ''}` : '';
+  const ti = $('#ed input[data-d=total]');
+  if (ti && d.wrongOnly) ti.placeholder = `${score(Object.assign({}, p, { total: null })).got} – worked out for you`;
+  if (w) w.textContent = !d.quick && !d.wrongOnly && pd?.max && s.max && s.max !== pd.max ? `Questions so far add up to ${s.max} marks; this paper is out of ${pd.max}.${s.max < pd.max ? ' Add the rest so your grade is accurate.' : ''}` : '';
 }
 // What the next question and the next part would be called, in the paper's own style
 // (AQA numbers parts 01.1, 01.2; other boards use 3a, 3b or 3(a), 3(b)).
@@ -978,7 +992,7 @@ function vPaper() {
   const cond = { timed: 'timed, closed book', untimed: 'untimed', notes: 'with notes' }[p.cond] || '';
   return `<section class="band"><div class="wrap hero">
     <div><p class="sm mut">${dot(p.subjectId)} ${esc(s.name)} · ${esc(subjCode(s))} · ${esc(seriesLabel(p))} · sat ${esc(fmtDay(p.date))}${cond ? ' · ' + cond : ''}</p><h1>${esc(paperName(p))}</h1>
-      <p class="lede">${lostTopics.length ? 'Most marks lost on ' + lostTopics.map(x => `<b>${esc(x.t)}</b> (−${r1(x.l)})`).join(', ') + '.' : p.quick ? 'Logged as a total score only.' : 'No marks lost – nice.'}</p>
+      <p class="lede">${lostTopics.length ? 'Most marks lost on ' + lostTopics.map(x => `<b>${esc(x.t)}</b> (−${r1(x.l)})`).join(', ') + '.' : p.quick ? 'Logged as a total score only.' : p.wrongOnly && sc.max && sc.got < sc.max ? 'Logged as a total – add the questions you lost marks on to see which topics to fix.' : sc.max && sc.got >= sc.max ? 'Full marks – nothing to fix.' : 'No marks lost – nice.'}</p>
       <div class="chips" style="margin-top:16px"><a class="btn pri" href="#edit-${esc(p.id)}">Edit</a>${S.sample && p.kind === 'past' && p.year ? `<button class="btn" data-act="findPaper" data-p="${esc(p.id)}">Find this paper online</button>` : ''}<button class="btn" data-act="delPaper" data-p="${esc(p.id)}">Delete</button></div>
       <div id="paperai" style="margin-top:12px"></div></div>
     <div class="figs"><div class="fig"><b class="num">${sc.got}/${sc.max}</b><span>marks</span></div><div class="fig"><b>${sc.pct ?? '–'}%</b><span>score</span></div>
@@ -987,7 +1001,7 @@ function vPaper() {
   </div></section>
   ${rows.length ? `<section class="section"><div class="wrap">
     ${Object.keys(acc).length ? `<div class="sechead"><h2>Why you lost marks</h2></div>${tallBar(acc)}${detailHtml(detailTotals(rows))}<div style="height:28px"></div>` : ''}
-    <div class="sechead"><h2>Question by question</h2></div>
+    <div class="sechead"><h2>${p.wrongOnly ? 'Questions you lost marks on' : 'Question by question'}</h2></div>
     <table class="stack"><thead><tr><th>Question</th><th>Topic</th><th class="r">Marks</th><th>Why marks were lost</th><th>Redo</th></tr></thead><tbody>
     ${(p.questions || []).map(q => { const lost = num(q.max) != null && num(q.got) != null ? num(q.max) - num(q.got) : 0;
       return `<tr><td><b>${esc(q.q)}</b></td><td>${esc(q.topic || '–')}${q.note ? `<div class="xs mut">${esc(q.note)}</div>` : ''}${q.photos?.length ? `<div class="photos" style="margin-top:6px">${q.photos.map(ph => `<img src="/_blob/${encodeURIComponent(ph.id)}" alt="${ph.kind === 'answer' ? 'Your answer' : 'The question'}" data-act="viewImg" loading="lazy" style="width:56px;height:56px">`).join('')}</div>` : ''}</td>
@@ -1218,12 +1232,19 @@ const acts = {
   practise: a => practise(a.dataset.k),
   dsubj: async a => { const d = S.draft; if (d.subjectId === a.dataset.s) return; if (draftHasContent(d) && !(await ask('Change subject?', 'This clears the questions you have entered for this paper.', 'Change'))) return; d.subjectId = a.dataset.s; d.paperId = ''; d.questions = []; d.bounds = {}; persistDraft(); render(); },
   dpaper: a => { const d = S.draft; d.paperId = a.dataset.p; const pd = subj(d.subjectId)?.papers.find(p => p.id === d.paperId);
-    if (!d.questions.some(q => q.topic || num(q.got) != null || num(q.max) != null)) { if (pd?.qs) applyTemplate(pd); else { d.questions = []; d.questions = [newQ(labelPlan().next)]; } }
+    if (!d.questions.some(q => q.topic || num(q.got) != null || num(q.max) != null)) { if (pd?.qs && !d.wrongOnly) applyTemplate(pd); else { d.questions = []; d.questions = [newQ(labelPlan().next)]; } }
     fillBounds(); persistDraft(); render(); },
   template: async () => { const pd = paperDef(S.draft); if (!pd?.qs) return; if (draftHasContent(S.draft) && !(await ask('Use the standard layout?', 'This replaces the questions you have entered.', 'Replace'))) return; applyTemplate(pd); persistDraft(); render(); },
   addQ: () => { const q = addQuestions(1); $(`.qrow[data-q="${q.id}"] .topic`)?.focus(); },
   addPart: () => { const q = addQuestions(1, true); $(`.qrow[data-q="${q.id}"] .topic`)?.focus(); },
   add5: () => addQuestions(5),
+  lmode: a => {
+    const d = S.draft, m = a.dataset.m; if (!d) return;
+    d.quick = m === 'total'; d.wrongOnly = m === 'wrong';
+    if ((d.quick || d.wrongOnly) && !d.outOf) d.outOf = paperDef(d)?.max || '';
+    if (!d.quick && !d.questions.length) { const pd = paperDef(d); if (pd?.qs && m === 'all') applyTemplate(pd); else d.questions = [newQ(labelPlan().next)]; }
+    S.ui.logMode = m; saveUi(); persistDraft(); render();
+  },
   addMany: () => {
     const n = Math.min(80, Math.max(0, parseInt($('#nq')?.value, 10) || 0));
     if (!n) { toast('Type how many questions to add'); $('#nq')?.focus(); return; }
@@ -1252,7 +1273,7 @@ const acts = {
     if (!d.subjectId) return toast('Pick a subject first');
     if (!d.paperId) return toast('Pick which paper');
     const p = cleanPaper(d);
-    if (!p.quick && !p.questions.length) return toast('Add at least one question, or tick “I only have the total score”');
+    if (!p.quick && !p.questions.length && !(p.wrongOnly && p.total != null)) return toast(p.wrongOnly ? 'Add a question you lost marks on, or type your total' : 'Add at least one question, or choose “Just the total”');
     a.disabled = true; a.textContent = 'Saving…';
     try {
       await Store.putPaper(p);

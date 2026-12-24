@@ -42,7 +42,7 @@ test.describe('Logging a paper', () => {
   test('total-score-only papers', async ({ page }) => {
     await open(page);
     await startPaper(page, 'Maths', 'Paper 6', '2023');
-    await page.check('input[data-d=quick]');
+    await page.click('[data-act=lmode][data-m=total]');
     await page.fill('input[data-d=total]', '71');
     await expect(page.locator('input[data-d=outOf]')).toHaveValue('100');
     await savePaper(page);
@@ -125,6 +125,52 @@ test.describe('Logging a paper', () => {
     await expect(page.locator('tbody tr')).toHaveCount(0);
     await page.locator('#toast [data-act=undo]').click();
     await expect(page.locator('tbody tr')).toHaveCount(1);
+  });
+});
+
+test.describe('Logging only the questions you lost marks on', () => {
+  test('the score is worked out from the marks lost, or your own total', async ({ page }) => {
+    await open(page);
+    await startPaper(page, 'Maths', 'Paper 4', '2023');
+    await page.click('[data-act=lmode][data-m=wrong]');
+    await expect(page.locator('[data-act=lmode][data-m=wrong]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('input[data-d=outOf]')).toHaveValue('100');
+    await fillQuestion(page, 0, { topic: 'Circle theorems', got: 2, max: 5, why: ['knowledge'] });
+    await fillQuestion(page, 1, { topic: 'Histograms', got: 1, max: 3 });
+    await expect(page.locator('#tsc')).toHaveText('95 / 100');
+    await expect(page.locator('#sumwarn')).toBeEmpty();
+    await expect(page.locator('input[data-d=total]')).toHaveAttribute('placeholder', /^95 – worked out/);
+    await setBounds(page, BOUNDS);
+    await expect(page.locator('#tgr')).toHaveText('Grade 9');
+    await page.fill('input[data-d=total]', '70');
+    await expect(page.locator('#tsc')).toHaveText('70 / 100');
+    await expect(page.locator('#tgr')).toHaveText('Grade 8');
+    await page.fill('input[data-d=total]', '');
+    await expect(page.locator('#tsc')).toHaveText('95 / 100');
+    await savePaper(page);
+    await expect(page.locator('#view h2', { hasText: 'Questions you lost marks on' })).toBeVisible();
+    await expect(page.locator('.figs')).toContainText('95/100');
+    // The questions still feed your weak topics and redo list.
+    await go(page, 'overview');
+    await expect(page.locator('#view h1')).toHaveText('Circle theorems is costing you the most marks');
+    await go(page, 'redo');
+    await expect(page.locator('.redo')).toHaveCount(1);
+  });
+
+  test('your choice is remembered, and English papers start empty in this mode', async ({ page }) => {
+    await open(page);
+    await startPaper(page, 'Maths', 'Paper 4');
+    await page.click('[data-act=lmode][data-m=wrong]');
+    await page.click('[data-act=discard]');
+    await startPaper(page, 'English Language', 'Paper 1');
+    await expect(page.locator('[data-act=lmode][data-m=wrong]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.qrow')).toHaveCount(1);
+    await page.click('[data-act=save]');
+    await expect(page.locator('#toast')).toContainText('Add a question you lost marks on, or type your total');
+    await page.fill('input[data-d=total]', '80');
+    await savePaper(page);
+    await expect(page.locator('.figs')).toContainText('80/80');
+    await expect(page.locator('.band .lede')).toHaveText('Full marks – nothing to fix.');
   });
 });
 

@@ -72,7 +72,7 @@ export async function fillQuestion(page: Page, i: number, q: Q) {
 
 export async function savePaper(page: Page) {
   await page.click('[data-act=save]');
-  await expect(page.getByText('Question by question').or(page.getByText('Logged as a total score only'))).toBeVisible();
+  await expect(page.locator('#view a[href^="#edit-"]')).toBeVisible();
 }
 
 /** Grade boundaries for a 100-mark paper. */
