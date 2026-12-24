@@ -186,6 +186,19 @@ async function handle(req, res) {
   if (p === '/api/me') return u ? send(res, 200, { user: publicUser(u) }) : fail(res, 401, 'Not signed in', 'unauthenticated');
   if (!u && (p.startsWith('/api/') || p.startsWith('/_blob/'))) return fail(res, 401, 'Not signed in', 'unauthenticated');
 
+  if (p === '/api/password' && m === 'POST') {
+    if (limited(req, 'auth', 10, 15 * 60e3)) return fail(res, 429, 'Too many attempts. Wait a few minutes.', 'resource_exhausted');
+    const { current, next } = (await readJsonBody(req, 4096)) || {};
+    const hash = await scrypt(String(current || ''), u.salt);
+    if (!crypto.timingSafeEqual(hash, Buffer.from(u.hash, 'hex'))) return fail(res, 403, 'Your current password isn’t right.', 'forbidden');
+    if (typeof next !== 'string' || next.length < 8 || next.length > 200) return fail(res, 400, 'Passwords need at least 8 characters.', 'invalid_argument');
+    if (next === current) return fail(res, 400, 'Choose a password different from your current one.', 'invalid_argument');
+    u.salt = crypto.randomBytes(16).toString('hex'); u.hash = (await scrypt(next, u.salt)).toString('hex');
+    const mine = sha(/(?:^|;\s*)gt_session=([A-Za-z0-9_-]+)/.exec(req.headers.cookie || '')?.[1] || '');
+    let others = 0; for (const [k, s] of Object.entries(sessions)) if (s.uid === u.id && k !== mine) { delete sessions[k]; others++; }
+    await writeJson(F.users, users); await writeJson(F.sessions, sessions);
+    return send(res, 200, { ok: true, signedOut: others });
+  }
   if (p === '/api/col' && m === 'GET') {
     const col = url.searchParams.get('path');
     if (!ownPath(col, u.id, 'col')) return fail(res, 403, 'Not your data', 'forbidden');
@@ -307,7 +320,27 @@ server.on('error', e => {
   else console.error(e);
   process.exit(1);
 });
-server.listen(PORT, HOST, () => {
+// ---------- node server.js --reset-password USERNAME ----------
+// For whoever runs the server: gives an account a new temporary password and signs it out everywhere.
+// The tracker must be stopped first, or it would write its own copy of the accounts back over the change.
+async function resetPassword(name) {
+  const u = findUser(String(name || '').trim().toLowerCase());
+  if (!u) { console.error(name ? `\n  No account called "${name}". Accounts: ${users.list.map(x => x.username).join(', ') || 'none yet'}\n` : '\n  Say which account:  node server.js --reset-password USERNAME\n'); process.exit(1); }
+  const running = await new Promise(ok => {
+    const r = http.get({ host: '127.0.0.1', port: PORT, path: '/api/health', timeout: 1500 }, res => { res.resume(); ok(true); });
+    r.on('error', () => ok(false)); r.on('timeout', () => { r.destroy(); ok(false); });
+  });
+  if (running) { console.error(`\n  The tracker is running on port ${PORT}. Stop it first (Ctrl+C in its terminal, or: sudo systemctl stop gcse-tracker), then run this again.\n`); process.exit(1); }
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789', pick = n => Array.from(crypto.randomBytes(n), b => abc[b % abc.length]).join('');
+  const pw = [pick(4), pick(4), pick(4)].join('-');
+  u.salt = crypto.randomBytes(16).toString('hex'); u.hash = (await scrypt(pw, u.salt)).toString('hex');
+  let n = 0; for (const [k, s] of Object.entries(sessions)) if (s.uid === u.id) { delete sessions[k]; n++; }
+  await writeJson(F.users, users); await writeJson(F.sessions, sessions);
+  console.log(`\n  New temporary password for "${u.username}"${u.role === 'owner' ? ' (the owner)' : ''}:  ${pw}\n  Signed out on ${n} device${n === 1 ? '' : 's'}. Sign in with it, then choose your own on the Subjects page (Your account → Change password).\n`);
+  process.exit(0);
+}
+if (process.argv[2] === '--reset-password') resetPassword(process.argv[3]);
+else server.listen(PORT, HOST, () => {
   console.log(`\n  GCSE paper tracker is running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   console.log(config.setupCode ? `  Setup code for the first account, which becomes the owner: ${config.setupCode}\n  (Only needed once. After that anyone with the link can sign up – no code.)` : '  Sign-ups: anyone with the link can make an account.');
   console.log(`  ${users.list.length ? users.list.length + ' account(s) so far.' : 'No accounts yet: the first one you create becomes the owner.'}`);

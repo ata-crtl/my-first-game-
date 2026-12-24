@@ -136,7 +136,7 @@
     el.innerHTML = '<h2>Claude features</h2><p class="mut">Checking…</p>';
     let st;
     try { st = await api('GET', '/api/ai/status'); } catch { el.innerHTML = '<h2>Claude features</h2><p class="mut">Couldn\'t check right now.</p>'; return; }
-    const what = '<p class="mut" style="margin:8px 0 14px">Find this question online, finding grade boundaries, reading photos, Practise and the 7-day revision plan.</p>';
+    const what = '<p class="mut" style="margin:8px 0 14px">Finding grade boundaries, reading photos, Let Claude work it out, Practise and the 7-day revision plan.</p>';
     const keyForm = st.hasKey
       ? `<p>Your API key ending <b>${esc(st.keyEnd)}</b> is saved. It's only used for your account, and Anthropic bills you per use.</p>
          <div class="chips" style="margin-top:10px"><button type="button" class="btn" id="aitest">Test it</button><button type="button" class="btn ghost" id="akdel">Remove key</button></div>`
@@ -160,11 +160,35 @@
       try { await api('DELETE', '/api/ai/key'); location.reload(); } catch (err) { msg(err.message || 'Couldn\'t remove it.'); }
     });
     if (st.owner) fillSignupSettings(el);
+    fillAccountSettings(el);
     el.querySelector('#akform')?.addEventListener('submit', async e => {
       e.preventDefault();
       const b = el.querySelector('#aksave'); b.disabled = true; msg('Checking the key with Anthropic…');
       try { const r = await api('PUT', '/api/ai/key', { key: el.querySelector('#akey').value }); msg(r.note || 'Saved. Switching Claude features on…'); setTimeout(() => location.reload(), r.note ? 2500 : 600); }
       catch (err) { msg(err.message || 'Couldn\'t save it.'); b.disabled = false; }
+    });
+  }
+  // Your account: change your password (it signs you out on your other devices).
+  function fillAccountSettings(el) {
+    const box = document.createElement('div'); box.id = 'acctset'; box.style.marginTop = '32px'; el.append(box);
+    box.innerHTML = `<h2>Your account</h2><p class="mut" style="margin:8px 0 12px">Signed in as <b>${esc(me.username)}</b>${me.role === 'owner' ? ' – the owner' : ''}.</p>
+      <details><summary><b>Change password</b></summary>
+      <form class="form" id="pwform" novalidate style="max-width:420px;margin-top:12px">
+        <label class="f">Current password<input type="password" id="pwcur" autocomplete="current-password" required></label>
+        <label class="f">New password<input type="password" id="pwnew" autocomplete="new-password" minlength="8" required></label>
+        <p class="sm mut">At least 8 characters. You'll stay signed in here and be signed out on your other devices.</p>
+        <p class="warnline" id="pwmsg" role="status"></p>
+        <div><button class="btn pri" id="pwgo">Change password</button></div>
+      </form></details><p class="sm" id="pwok" role="status" style="margin-top:8px"></p>`;
+    box.querySelector('#pwform').addEventListener('submit', async e => {
+      e.preventDefault();
+      const go = box.querySelector('#pwgo'), msg = box.querySelector('#pwmsg'), ok = box.querySelector('#pwok'); go.disabled = true; msg.textContent = ''; ok.textContent = '';
+      try {
+        const r = await api('POST', '/api/password', { current: box.querySelector('#pwcur').value, next: box.querySelector('#pwnew').value });
+        box.querySelector('#pwform').reset(); box.querySelector('details').open = false;
+        ok.textContent = r.signedOut ? `Password changed. Signed out on ${r.signedOut} other device${r.signedOut === 1 ? '' : 's'}.` : 'Password changed.';
+      } catch (err) { msg.textContent = err.message || 'Couldn’t change it – try again.'; }
+      go.disabled = false;
     });
   }
   async function fillSignupSettings(el) {

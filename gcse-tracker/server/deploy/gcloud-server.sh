@@ -8,6 +8,7 @@
 #   bash gcloud-server.sh update                                   update the tracker to the latest version
 #   bash gcloud-server.sh status                                   show the server, its IP and whether the tracker answers
 #   bash gcloud-server.sh report                                   list the accounts (no passwords, keys or marks) and storage
+#   bash gcloud-server.sh reset-password USERNAME                  give an account a new temporary password (forgotten passwords)
 #
 # Everything it creates stays inside Google's free tier: one e2-micro server in a free US region,
 # a 30 GB standard disk and a static IP while it's attached to that server.
@@ -102,5 +103,9 @@ case "${1:-}" in
     echo "IP: $(ip)"
     on_vm 'systemctl is-active gcse-tracker caddy; curl -fsS http://127.0.0.1:8787/api/health && echo' ;;
   report) on_vm 'sudo bash /srv/tracker/app/gcse-tracker/server/deploy/report.sh' ;;
-  *) sed -n '2,11p' "$0"; exit 1 ;;
+  reset-password)
+    NAME="${2:-}"
+    [[ "$NAME" =~ ^[A-Za-z0-9_.-]{3,32}$ ]] || { echo "Say which account:  bash $0 reset-password USERNAME  (the report command lists them)"; exit 1; }
+    on_vm "sudo bash /srv/tracker/app/gcse-tracker/server/deploy/reset-password.sh '$NAME'" ;;
+  *) sed -n '2,12p' "$0"; exit 1 ;;
 esac

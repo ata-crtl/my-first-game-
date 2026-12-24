@@ -166,3 +166,17 @@ Everything is in the `data` folder: accounts (passwords are stored hashed), each
 papers and photos, and friends' API keys (`keys.json`, readable only by your user). Copy
 that folder to back it up, and keep the copy private because of the keys. Stop the tracker
 before restoring it.
+
+## Passwords
+
+- **Changing yours:** anyone signed in can change their password under **Subjects → Your
+  account → Change password**. It keeps you signed in there and signs you out everywhere else.
+- **Forgotten passwords** (yours or a friend's) are reset by whoever runs the server. There is
+  no reset on the website, so nobody else can take over an account that way. The command gives
+  the account a new temporary password, shown only to you, and signs it out on every device.
+  Sign in with it (or send it to your friend), then change it as above.
+  - On the free server, from Google Cloud Shell:
+    `bash my-first-game-/gcse-tracker/server/deploy/gcloud-server.sh reset-password USERNAME`
+    (the tracker stops for a few seconds). `… gcloud-server.sh report` lists the usernames.
+  - On a laptop: stop the tracker (Ctrl+C), run `node server.js --reset-password USERNAME`
+    in this folder, then `./start.sh` again.

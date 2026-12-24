@@ -270,3 +270,73 @@ test('a saved paper takes its PDF and changes, and keeps them after a reload', a
   const r = await page.evaluate(async u => { const x = await fetch(u!); return [x.status, x.headers.get('content-type')]; }, href);
   expect(r).toEqual([200, 'application/pdf']);
 });
+
+test('change your own password: stay signed in here, signed out everywhere else', async ({ page, browser }) => {
+  await signUp(page, 'changer');
+  await expect(page.locator('.whoami')).toHaveText('Signed in as changer');
+  const other = await (await browser.newContext({ extraHTTPHeaders: { 'cf-connecting-ip': '10.5.0.9' } })).newPage();
+  await signIn(other, 'changer');
+  await page.evaluate(() => { location.hash = 'subjects'; });
+  const box = page.locator('#acctset');
+  await expect(box).toContainText('Signed in as changer');
+  await box.locator('summary', { hasText: 'Change password' }).click();
+  await box.locator('#pwcur').fill('not it'); await box.locator('#pwnew').fill('a new long password');
+  await box.locator('#pwgo').click();
+  await expect(box.locator('#pwmsg')).toHaveText('Your current password isn’t right.');
+  await box.locator('#pwcur').fill(PW); await box.locator('#pwnew').fill('short');
+  await box.locator('#pwgo').click();
+  await expect(box.locator('#pwmsg')).toContainText('at least 8 characters');
+  await box.locator('#pwnew').fill('a new long password');
+  await box.locator('#pwgo').click();
+  await expect(box.locator('#pwok')).toHaveText('Password changed. Signed out on 1 other device.');
+  expect((await me(page)).username).toBe('changer');
+  // the other device is signed out
+  await other.reload();
+  await expect(other.locator('#auth')).toBeVisible();
+  await other.fill('#au', 'changer'); await other.fill('#ap', PW); await other.click('#ago');
+  await expect(other.locator('#aerr')).toHaveText('Wrong username or password.');
+  await other.fill('#ap', 'a new long password'); await other.click('#ago');
+  await expect(other.locator('.whoami')).toHaveText('Signed in as changer');
+});
+
+test('whoever runs the server can reset a forgotten password', async () => {
+  const { spawn, spawnSync } = require('child_process');
+  const srv = path.resolve(__dirname, '../gcse-tracker/server');
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'tracker-reset-'));
+  const env = { ...process.env, DATA_DIR: data, PORT: '8795', HOST: '127.0.0.1', OWNER_SETUP_CODE: 'abc', CLAUDE_BIN: path.join(__dirname, 'fixtures/fake-claude.js') };
+  const start = async () => {
+    const k = spawn(process.execPath, ['server.js'], { cwd: srv, env, stdio: 'ignore' });
+    await expect.poll(() => fetch('http://127.0.0.1:8795/api/health').then(r => r.status).catch(() => 0)).toBe(200);
+    return k;
+  };
+  const stop = (k: any) => new Promise(ok => { k.on('exit', ok); k.kill(); });
+  const reset = (name: string) => spawnSync(process.execPath, ['server.js', '--reset-password', name], { cwd: srv, env, encoding: 'utf8' });
+  const post = (p: string, body: object, cookie = '') => fetch('http://127.0.0.1:8795' + p, { method: 'POST', headers: { 'x-tracker': '1', 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
+  try {
+    let k = await start();
+    const r = await post('/api/signup', { username: 'boss', password: PW, setup: 'abc' });
+    expect(r.status).toBe(200);
+    const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+    // refused while the tracker is running
+    const busy = reset('boss');
+    expect(busy.status).toBe(1);
+    expect(busy.stderr).toContain('Stop it first');
+    await stop(k);
+    const wrong = reset('nobody');
+    expect(wrong.status).toBe(1);
+    expect(wrong.stderr).toContain('Accounts: boss');
+    const ok = reset('boss');
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain('(the owner)');
+    expect(ok.stdout).toContain('Signed out on 1 device');
+    const temp = /:\s+([a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4})/.exec(ok.stdout)?.[1];
+    expect(temp).toBeTruthy();
+    k = await start();
+    expect((await post('/api/login', { username: 'boss', password: PW })).status).toBe(401);
+    expect((await fetch('http://127.0.0.1:8795/api/me', { headers: { cookie } })).status).toBe(401);
+    const back = await post('/api/login', { username: 'boss', password: temp! });
+    expect(back.status).toBe(200);
+    expect((await back.json()).user.role).toBe('owner');
+    await stop(k);
+  } finally { fs.rmSync(data, { recursive: true, force: true }); }
+});
