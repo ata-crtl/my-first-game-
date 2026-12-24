@@ -579,7 +579,7 @@ function marksHtml(d, pd) {
     <div class="two" style="max-width:520px"><label class="f">Marks you got<input data-d="total" inputmode="decimal" value="${esc(d.total)}" placeholder="worked out for you"></label><label class="f">Out of<input data-d="outOf" inputmode="decimal" value="${esc(d.outOf || pd?.max || '')}"></label></div>
     <p class="sm mut" style="margin:6px 0 14px">Log just the questions where you dropped marks. Your score is worked out as the paper total minus the marks you lost – or type your real total if you missed some out.</p>
     ${questionsHtml(d)}`;
-  return `<div class="sechead" style="margin-bottom:6px"><h3>Questions</h3>${pd?.qs ? '<button type="button" class="link" data-act="template">Use the standard question layout</button>' : ''}<button type="button" class="btn small" data-act="fillQs" data-needs-ai ${S.sample ? '' : 'hidden'}>Fill in the questions for me</button></div><div id="qfill"></div>${q}
+  return `<div class="sechead" style="margin-bottom:6px"><h3>Questions</h3>${pd?.qs ? '<button type="button" class="link" data-act="template">Use the standard question layout</button>' : ''}</div>${q}
     ${questionsHtml(d)}`;
 }
 function questionsHtml(d) {
@@ -862,34 +862,6 @@ Reply with only JSON: {"outOf": number, "perPaper": true or false, "boundaries":
     out.querySelector('.note').textContent = String(r.note || '');
     $('#usebd').onclick = () => { d.bounds = b; $$('[data-b]').forEach(i => i.value = b[i.dataset.b] ?? ''); persistDraft(); syncTotals(); out.innerHTML = ''; toast('Boundaries filled in'); };
   } catch (e) { const m = aiErr(e); out.innerHTML = m ? `<div class="ai">${esc(m)}</div>` : ''; }
-}
-async function fillQuestions() {
-  const d = S.draft, s = subj(d.subjectId), pd = paperDef(d), out = $('#qfill');
-  if (!s || !pd || !out) return;
-  if (d.kind !== 'past' || !d.year) { out.innerHTML = '<div class="ai">Choose “Past paper” and its series year first, so Claude can find that exact paper. Mocks are usually a past paper too – pick the one it was.</div>'; return; }
-  const topics = specTopics(s).concat(extraTopics(s.id));
-  out.innerHTML = '<div class="ai"><b>Finding the paper and its questions…</b><span class="sm mut">This can take a minute.</span></div>';
-  const prompt = `I'm a UK GCSE student logging my marks for ${examLine(d, s, pd)}.${pd.max ? ' The paper is out of ' + pd.max + ' marks.' : ''}
-Find this exact question paper or its mark scheme online (the exam board's website or a trusted past-paper archive such as Physics & Maths Tutor) and list every question part in order, with the marks available for each part, numbered exactly as on the paper (for example 01.1, 01.2 or 3(a), 3(b)).
-For each part choose the best-matching topic from this list, or "" if unsure: ${topics.join('; ')}
-Reply with only JSON: {"found": true, "questions": [{"q": "01.1", "marks": 2, "topic": "…"}], "sourceUrl": "https://…", "note": "short note"}. If you can't find this paper, reply {"found": false, "questions": [], "note": "why"} – don't guess.`;
-  let r;
-  try { r = await S.sample.json(prompt, { webSearch: true }); }
-  catch (e) { const m = aiErr(e); out.innerHTML = m ? `<div class="ai">${esc(m)}</div>` : ''; return; }
-  if (!out.isConnected) return;
-  const list = (Array.isArray(r?.questions) ? r.questions : []).slice(0, 120)
-    .map(x => ({ q: String(x?.q ?? '').trim().slice(0, 10), marks: Math.round(num(x?.marks) ?? 0), topic: topics.includes(x?.topic) ? x.topic : '' }))
-    .filter(x => x.q && x.marks > 0 && x.marks <= 40);
-  if (!r?.found || !list.length) { out.innerHTML = '<div class="ai"><span>Claude couldn\'t find the questions for this paper.</span><span class="note sm mut"></span></div>'; out.querySelector('.note').textContent = String(r?.note || ''); return; }
-  const total = list.reduce((a, x) => a + x.marks, 0), src = safeUrl(r.sourceUrl);
-  out.innerHTML = `<div class="ai"><b>Found ${plural(list.length, 'question part')}, ${total} marks${pd.max ? ` (this paper is out of ${pd.max})` : ''}.</b>
-    <span class="sm mut">${esc(list.slice(0, 14).map(x => x.q + ' [' + x.marks + ']').join(' · '))}${list.length > 14 ? ' …' : ''}</span>
-    <span class="chips"><button type="button" class="btn small pri" id="useqs">Use these questions</button>${src ? `<a href="${esc(src)}" target="_blank" rel="noopener">Source</a>` : ''}</span>
-    <span class="xs mut">Found by Claude with web search – check them against your paper. Then just type in your marks.</span></div>`;
-  $('#useqs').onclick = async () => {
-    if (draftHasContent(d) && !(await ask('Replace your questions?', 'This replaces the questions you have entered for this paper.', 'Replace'))) return;
-    d.questions = list.map(x => newQ(x.q, x.topic, String(x.marks))); persistDraft(); render(); toast(`${plural(list.length, 'question')} added – now type in your marks`);
-  };
 }
 async function explainQ(q, row) {
   const d = S.draft, s = subj(d.subjectId), pd = paperDef(d), out = row.querySelector('.aiw');
@@ -1295,7 +1267,6 @@ const acts = {
     if (only && !only.topic && num(only.got) == null && num(only.max) == null) { d.questions = []; $('#qlist').innerHTML = ''; }
     addQuestions(n); $('#nq').value = ''; toast(`Added ${plural(n, 'question')}`);
   },
-  fillQs: () => fillQuestions(),
   explainQ: a => { const [row, q] = rowQ(a); if (q) explainQ(q, row); },
   pick: a => { const [, q] = rowQ(a); if (q) openPicker(q.id); },
   more: a => { const row = a.closest('.qrow'); const ex = row.querySelector('.extra'); ex.hidden = !ex.hidden; a.setAttribute('aria-expanded', !ex.hidden); },

@@ -183,6 +183,7 @@ test.describe('Question numbering', () => {
     await startPaper(page, 'Maths', 'Paper 4');
     await expect(page.locator('#addQ')).toHaveText('+ Question 2');
     await expect(page.locator('.addrow')).not.toContainText('Part');
+    await expect(page.getByText('Fill in the questions for me')).toHaveCount(0);
     await expect(part(page)).toHaveText('+ Split 1 into parts (1a, 1b)');
     await part(page).click();
     expect(await labels(page)).toEqual(['1a', '1b']);

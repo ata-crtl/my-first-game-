@@ -50,7 +50,6 @@ test.describe('Without the Claude runtime', () => {
     await page.locator('header').getByRole('link', { name: 'Log a paper' }).click();
     await page.locator('#ed button.chip', { hasText: 'Maths' }).click();
     await page.locator('[data-act=dpaper]').first().click();
-    await expect(page.locator('[data-act=fillQs]')).toBeHidden();
     await expect(page.locator('[data-act=findBounds]')).toBeHidden();
     await go(page, 'plan');
     await expect(page.locator('[data-act=plan]')).toHaveCount(0);

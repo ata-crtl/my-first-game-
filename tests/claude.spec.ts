@@ -62,20 +62,6 @@ test.describe('Claude features', () => {
     expect(c.opts.images).toHaveLength(1);
   });
 
-  test('“Fill in the questions for me” lists the paper’s questions to check, then uses them', async ({ page }) => {
-    await open(page);
-    await startPaper(page, 'Maths', 'Paper 4');
-    await page.click('[data-act=fillQs]');
-    await expect(page.locator('#qfill')).toContainText('Choose “Past paper” and its series year first');
-    await page.selectOption('select[data-d=year]', '2023');
-    await page.click('[data-act=fillQs]');
-    await expect(page.locator('#qfill b')).toHaveText('Found 4 question parts, 14 marks (this paper is out of 100).');
-    await page.click('#useqs');
-    const rows = await page.locator('.qrow').evaluateAll(rs => rs.map(r => [(r.querySelector('.qn') as HTMLInputElement).value, (r.querySelector('[data-f=max]') as HTMLInputElement).value, r.querySelector('.topic')!.textContent]));
-    // Made-up topics and impossible marks from Claude are dropped.
-    expect(rows).toEqual([['1(a)', '2', 'Ratio'], ['1(b)', '3', 'Kinematics (speed, velocity & acceleration)'], ['2', '4', 'Choose topic'], ['3(a)', '5', 'Circle theorems']]);
-  });
-
   test('“Let Claude work it out” ticks reasons and suggests a fix', async ({ page }) => {
     await open(page);
     await startPaper(page, 'Maths', 'Paper 4', '2023');
