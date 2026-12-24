@@ -1447,6 +1447,20 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target, d = S.draft;
+  if (t.matches('input[data-tdur]')) {
+    if (T.running || T.startedAt) { t.value = T.dur[T.mode]; return toast('Reset the timer to change its length'); }
+    const v = Math.round(Number(t.value));
+    if (!(v >= 1 && v <= 240)) { t.value = T.dur[T.mode]; return toast('Choose a length from 1 to 240 minutes'); }
+    T.dur[T.mode] = v; setMode(T.mode); render(); return;
+  }
+  if (t.matches('select[data-tchime]')) {
+    if (t.value === 'custom' && !T.chimeName) { t.value = T.chime; $('input[data-tchimefile]')?.click(); return; }
+    T.chime = t.value; tSave(); ensureAudio(); chime();
+    const play = $('[data-act=tchimeplay]'); if (play) play.disabled = T.chime === 'none';
+    if (T.chime === 'custom' || $('[data-act=tchimepick]')) render();
+    return;
+  }
+  if (t.matches('input[data-tchimefile]')) { const f = t.files?.[0]; t.value = ''; return setCustomChime(f); }
   if (t.dataset.tf) {
     const k = t.dataset.tf; T[k] = t.type === 'checkbox' ? t.checked : t.value;
     if (k === 'paper') { if (!T.running) setMode('paper'); }
@@ -1473,6 +1487,7 @@ document.addEventListener('change', e => {
 // ---------- focus timer ----------
 const LS_TIMER = 'gcse-tracker:timer';
 const T = Object.assign({ mode: 'focus', dur: { focus: 25, short: 5, long: 15 }, total: 1500, left: 1500, endsAt: 0, running: false, startedAt: 0, subjectId: '', topic: '', paper: '', cycle: 0, auto: false, sound: true, pending: [], lastPaper: '' }, lsGet(LS_TIMER) || {});
+if (!T.chime) T.chime = T.sound === false ? 'none' : 'bells';
 const tSave = () => lsSet(LS_TIMER, T);
 const tLeft = () => T.running ? Math.max(0, (T.endsAt - Date.now()) / 1000) : T.left;
 const MODE_NAME = { focus: 'Focus', short: 'Short break', long: 'Long break', paper: 'Timed paper' };
@@ -1487,18 +1502,54 @@ function setMode(mode) {
 }
 let actx = null;
 function ensureAudio() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch {} }
-function chime() {
+// Built-in chimes, made with Web Audio so they need no files.
+function tone(f, at, dur, vol = 0.2, type = 'sine') {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  o.connect(g).connect(actx.destination); o.start(at); o.stop(at + dur + 0.05);
+}
+const CHIMES = {
+  bells: ['Bells', t => [[659.25, 0], [783.99, 0.2], [1046.5, 0.4]].forEach(([f, d]) => tone(f, t + d, 1.8, 0.22))],
+  soft: ['Soft chime', t => { tone(523.25, t, 3, 0.16); tone(1046.5, t, 2.2, 0.05); tone(659.25, t + 0.9, 3, 0.12); tone(1318.5, t + 0.9, 2, 0.03); }],
+  tower: ['Clock tower', t => { for (let i = 0; i < 3; i++) { const b = t + i * 1.6; tone(196, b, 3.2, 0.22); tone(392, b, 2.4, 0.08); tone(470.4, b, 1.8, 0.05); tone(588, b, 1.2, 0.04); } }],
+  wood: ['Wood block', t => { for (let i = 0; i < 3; i++) { tone(880, t + i * 0.28, 0.12, 0.3, 'triangle'); tone(1320, t + i * 0.28, 0.07, 0.08, 'square'); } }],
+};
+// Your own sound is stored in this browser (IndexedDB), so it stays on this device.
+const idb = {
+  open() { return this.db || (this.db = new Promise((ok, no) => { const r = indexedDB.open('gcse-tracker', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); })); },
+  async put(k, v) { const db = await this.open(); return new Promise((ok, no) => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').put(v, k); t.oncomplete = () => ok(); t.onerror = () => no(t.error); }); },
+  async get(k) { const db = await this.open(); return new Promise((ok, no) => { const r = db.transaction('files').objectStore('files').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); },
+};
+let customBuf = null;
+async function playCustom(t0) {
+  try {
+    if (!customBuf) { const rec = await idb.get('chime'); if (!rec?.blob) return false; customBuf = await actx.decodeAudioData(await rec.blob.arrayBuffer()); }
+    const src = actx.createBufferSource(), g = actx.createGain(), len = Math.min(customBuf.duration, 20);
+    src.buffer = customBuf; g.gain.setValueAtTime(0.9, t0); g.gain.setValueAtTime(0.9, t0 + Math.max(0, len - 0.6)); g.gain.linearRampToValueAtTime(0.0001, t0 + len);
+    src.connect(g).connect(actx.destination); src.start(t0); src.stop(t0 + len + 0.05);
+    return true;
+  } catch { return false; }
+}
+async function chime() {
   try { navigator.vibrate?.([180, 90, 180]); } catch {}
-  if (!T.sound || !actx) return;
+  if (T.chime === 'none' || !actx) return;
   try {
     const t0 = actx.currentTime + 0.05;
-    for (const [f, dt] of [[659.25, 0], [783.99, 0.2], [1046.5, 0.4]]) {
-      const o = actx.createOscillator(), g = actx.createGain();
-      o.type = 'sine'; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.22, t0 + dt + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 1.8);
-      o.connect(g).connect(actx.destination); o.start(t0 + dt); o.stop(t0 + dt + 1.9);
-    }
+    if (T.chime === 'custom' && await playCustom(t0)) return;
+    (CHIMES[T.chime] || CHIMES.bells)[1](t0);
   } catch {}
+}
+async function setCustomChime(file) {
+  if (!file) return;
+  if (!/^audio\//.test(file.type) && !/\.(mp3|wav|ogg|oga|m4a|aac|flac|opus)$/i.test(file.name)) return toast("That isn't a sound file – try an MP3 or WAV");
+  if (file.size > 5 * 1024 * 1024) return toast('Choose a sound under 5 MB');
+  ensureAudio();
+  let buf;
+  try { buf = await actx.decodeAudioData(await file.arrayBuffer()); } catch { return toast("Couldn't play that sound – try an MP3 or WAV"); }
+  try { await idb.put('chime', { name: file.name, blob: file }); } catch { return toast("Couldn't keep the sound on this device"); }
+  customBuf = buf; T.chime = 'custom'; T.chimeName = String(file.name).slice(0, 60); tSave();
+  render(); chime(); toast('Your sound is set – it plays when a session ends');
 }
 async function askNotify() { try { if (desk?.notification && (await desk.permissions.state('notifications')) === 'prompt') await desk.permissions.request(['notifications']); } catch {} }
 const notify = body => desk?.notification?.show({ body }).catch(() => {});
@@ -1545,7 +1596,8 @@ function headline() {
   return T.startedAt ? 'Paused' : what ? 'Ready to focus on ' + what : 'Ready when you are';
 }
 function paintTimer() {
-  const left = tLeft(), frac = T.total ? left / T.total : 0;
+  const left = tLeft(), frac = T.total ? left / T.total : 0, busy = T.running || !!T.startedAt;
+  $$('.stepper button, .stepper input').forEach(e => { e.disabled = busy; });
   const clock = $('#fclock');
   if (clock) {
     const brk = T.mode === 'short' || T.mode === 'long', sd = sectorD(frac);
@@ -1604,12 +1656,12 @@ function vFocus() {
       <div class="chips">${modes}</div>
       ${T.mode === 'paper'
         ? `<label class="f">Paper to sit<select id="tpaper" data-tf="paper"><option value="">Choose a paper…</option>${papers}</select></label>`
-        : `<div class="stepper" aria-label="Session length"><button type="button" data-act="tadj" data-d="-1" aria-label="Shorter" ${idle ? '' : 'disabled'}>−</button><b>${T.dur[T.mode]} min</b><button type="button" data-act="tadj" data-d="1" aria-label="Longer" ${idle ? '' : 'disabled'}>+</button></div>`}
+        : `<div class="stepper" aria-label="Session length"><button type="button" data-act="tadj" data-d="-1" aria-label="Shorter" ${idle ? '' : 'disabled'}>−</button><label class="tmin"><input type="number" data-tdur min="1" max="240" step="1" inputmode="numeric" value="${T.dur[T.mode]}" aria-label="${MODE_NAME[T.mode]} length in minutes" ${idle ? '' : 'disabled'}><span>min</span></label><button type="button" data-act="tadj" data-d="1" aria-label="Longer" ${idle ? '' : 'disabled'}>+</button></div>`}
       ${T.mode === 'focus' ? `<div class="two"><label class="f">Subject<select id="tsubj" data-tf="subjectId"><option value="">Any subject</option>${subjects().map(x => `<option value="${esc(x.id)}" ${x.id === T.subjectId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
         <label class="f">Working on<input id="ttopic" data-tf="topic" list="tlist" value="${esc(T.topic)}" placeholder="e.g. Circle theorems" autocomplete="off"></label><datalist id="tlist">${(s ? specTopics(s) : []).map(t => `<option value="${esc(t)}">`).join('')}</datalist></div>
         ${weak.length ? `<div class="chips"><span class="sm" style="align-self:center">Your weakest:</span>${weak.map(o => `<button type="button" class="chip" data-act="tweak" data-k="${esc(o.key)}">${dot(o.subjectId)}${esc(o.topic)}</button>`).join('')}</div>` : ''}` : ''}
       <div class="chips keep"><button type="button" class="btn pri lg" id="tgo" data-act="ttoggle">Start</button><button type="button" class="btn" data-act="treset">Reset</button><button type="button" class="btn" data-act="tskip">Skip</button><button type="button" class="btn" data-act="tzen" id="tzen">Focus mode</button></div>
-      <div class="chips"><label class="check"><input type="checkbox" data-tf="auto" ${T.auto ? 'checked' : ''}> Start the next one automatically</label><label class="check"><input type="checkbox" data-tf="sound" ${T.sound ? 'checked' : ''}> Chime</label></div>
+      <div class="chips"><label class="check"><input type="checkbox" data-tf="auto" ${T.auto ? 'checked' : ''}> Start the next one automatically</label><span class="tsound"><label for="tchime">Sound</label><select id="tchime" data-tchime>${Object.entries(CHIMES).map(([k, [n]]) => `<option value="${k}" ${T.chime === k ? 'selected' : ''}>${n}</option>`).join('')}<option value="custom" ${T.chime === 'custom' ? 'selected' : ''}>${T.chimeName ? 'Your own: ' + esc(T.chimeName) : 'Your own sound…'}</option><option value="none" ${T.chime === 'none' ? 'selected' : ''}>None</option></select><button type="button" class="btn small ghost" data-act="tchimeplay" aria-label="Play the sound" ${T.chime === 'none' ? 'disabled' : ''}>▶</button>${T.chime === 'custom' ? '<button type="button" class="link" data-act="tchimepick">Change</button>' : ''}<input type="file" accept="audio/*" data-tchimefile hidden aria-label="Choose your own sound"></span></div>
       ${lp ? `<div class="resume"><b>Finished ${esc(lp.s.name)} ${esc(lp.p.name.split(':')[0])}?</b><button class="btn small pri" data-act="tlog">Mark it and log it</button><button class="link" data-act="tlogx">Not now</button></div>` : ''}
     </div>
   </div>${deskHtml()}</section>
@@ -1632,7 +1684,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.b
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('zen')) setZen(false); });
 Object.assign(acts, {
   tmode: a => { if (T.running || T.startedAt) { tEarly(); } setMode(a.dataset.m); render(); },
-  tadj: a => { const m = T.mode, step = m === 'short' ? 1 : 5; T.dur[m] = Math.min(m === 'focus' ? 120 : 60, Math.max(1, T.dur[m] + step * +a.dataset.d)); setMode(m); render(); },
+  tadj: a => { if (T.running || T.startedAt) return toast('Reset the timer to change its length'); const m = T.mode, step = m === 'short' ? 1 : 5; T.dur[m] = Math.min(240, Math.max(1, Math.round((T.dur[m] + step * +a.dataset.d) / (m === 'short' ? 1 : step)) * (m === 'short' ? 1 : step) || 1)); setMode(m); render(); },
+  tchimeplay: () => { ensureAudio(); chime(); },
+  tchimepick: () => $('input[data-tchimefile]')?.click(),
   ttoggle: () => {
     if (T.mode === 'paper' && !paperPick(T.paper)) return toast('Choose the paper you are sitting first');
     if (T.running) tPause(); else { ensureAudio(); askNotify(); if (!T.startedAt && T.mode === 'paper') T.lastPaper = ''; tStart(); }

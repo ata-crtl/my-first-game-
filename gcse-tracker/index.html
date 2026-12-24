@@ -428,6 +428,18 @@ input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:tex
 .wpf .xs{white-space:nowrap}
 .wpf.busy{font-style:italic;color:var(--mut);padding:2px 10px}
 .wpadd{cursor:pointer;font-size:16px;margin-left:2px}
+/* ===== focus clock: type your own length; pick a sound ===== */
+.stepper .tmin{display:inline-flex;align-items:baseline;gap:6px;padding:0 4px}
+.stepper .tmin input{width:64px;min-height:40px;border:0;border-bottom:1px solid var(--rule);background:transparent;text-align:center;font:500 22px var(--hd);color:var(--ink);-moz-appearance:textfield}
+.stepper .tmin input::-webkit-inner-spin-button,.stepper .tmin input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.stepper .tmin input:focus{outline:2px solid var(--gilt);outline-offset:2px}
+.stepper .tmin input:disabled{opacity:.6}
+.stepper .tmin span{font:500 18px var(--hd)}
+.tsound{display:inline-flex;align-items:center;gap:8px;flex-wrap:nowrap;flex:0 0 auto}
+.stepper button{font-family:var(--bd);font-weight:600;color:var(--ink)}
+.tsound label{font-style:italic}
+.tsound select{min-height:38px;padding:0 8px;width:auto;max-width:170px}
+.tsound .btn{min-width:38px}
 @media (max-width:560px){.streakb span{display:none}.addpart{margin-left:18px}.addpart::before{left:-12px;width:8px}.qrow.part{margin-left:18px}.qrow.part::before{left:-12px;width:8px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
