@@ -37,13 +37,15 @@ const S = {
   papers: new Map(), plans: [], focus: new Map(), profile: normProfile(null),
   route: 'overview', arg: '', draft: null,
   sample: null, lim: null, assets: null, migrate: 0,
-  ui: Object.assign({ topicSubj: 'all', topicSort: 'lost', redoSubj: 'all', redoDone: false, paperSubj: 'all', planIdx: 0, logMode: 'all' }, lsGet(LS_UI) || {})
+  ui: Object.assign({ topicSort: 'lost', redoDone: false, planIdx: 0, logMode: 'all' }, lsGet(LS_UI) || {})
 };
 function normProfile(p) {
   p = p ? clone(p) : {};
   return { targets: p.targets || {}, hidden: p.hidden || [], custom: p.custom || [], customTopics: p.customTopics || {}, bank: p.bank || {}, examDate: p.examDate || '', hours: p.hours || '' };
 }
 const saveUi = () => lsSet(LS_UI, S.ui);
+S.ui.f = Object.assign({ s: 'all', paper: '', topic: '', why: '', kind: '', when: '' }, S.ui.f && typeof S.ui.f === 'object' ? S.ui.f : {});
+delete S.ui.topicSubj; delete S.ui.redoSubj; delete S.ui.paperSubj;
 
 // ---------- subjects & papers ----------
 const allSubjects = () => [...SPEC.subjects, ...S.profile.custom];
@@ -110,12 +112,14 @@ function score(p) {
 }
 // Marks lost across a paper's logged questions.
 const lostOn = p => (p.questions || []).reduce((a, q) => { const m = num(q.max), g = num(q.got); return m == null || g == null ? a : a + Math.max(0, m - Math.min(g, m)); }, 0);
+// filter: a subject id, 'all', or a filter object ({ s, paper, topic, why, kind, when }).
 function qrows(filter) {
+  const f = filter && typeof filter === 'object' ? filter : { s: filter || 'all' };
   const out = [];
   for (const p of S.papers.values()) {
-    if (filter && filter !== 'all' && p.subjectId !== filter) continue;
-    if (p.quick) continue;
+    if (p.quick || !paperOk(p, f)) continue;
     for (const q of p.questions || []) {
+      if (!qOk(q, f)) continue;
       const m = num(q.max), g = num(q.got);
       if (m == null || g == null || m <= 0) continue;
       out.push({ p, q, got: Math.min(g, m), max: m, lost: Math.max(0, m - g) });
@@ -165,17 +169,114 @@ function topicStats(filter) {
   return [...map.values()];
 }
 const weakest = filter => topicStats(filter).filter(o => o.lost > 0).sort((a, b) => b.lost - a.lost || a.pct - b.pct);
-function redoItems() {
+function redoItems(f) {
   const out = [];
-  for (const p of S.papers.values()) for (const q of p.questions || []) if (q.redo) out.push({ p, q });
+  for (const p of S.papers.values()) { if (f && !paperOk(p, f)) continue; for (const q of p.questions || []) if (q.redo && (!f || qOk(q, f))) out.push({ p, q }); }
   return out.sort((a, b) => (b.p.date || '').localeCompare(a.p.date || ''));
 }
 const openRedo = () => redoItems().filter(x => !x.q.done).length;
-function subjectSummary(sid) {
-  const ps = sortedPapers().filter(p => p.subjectId === sid).map(p => ({ p, s: score(p) })).filter(x => x.s.max > 0);
+function subjectSummary(sid, f) {
+  const ps = (f ? papersF(f) : sortedPapers()).filter(p => p.subjectId === sid).map(p => ({ p, s: score(p) })).filter(x => x.s.max > 0);
   const last3 = ps.slice(-3);
   const graded = ps.filter(x => x.s.grade);
   return { n: ps.length, list: ps, avg: last3.length ? Math.round(sum(last3, x => x.s.pct) / last3.length) : null, latest: ps[ps.length - 1] || null, latestGrade: graded.length ? graded[graded.length - 1].s.grade : null };
+}
+// ---------- filters: one bar shared by Overview, Papers, Topics, Redo and Progress ----------
+const BLANK_F = { s: 'all', paper: '', topic: '', why: '', kind: '', when: '' };
+const F = () => S.ui.f;
+const fOn = (f = F()) => !!(f.s !== 'all' || f.paper || f.topic || f.why || f.kind || f.when);
+const qLevel = f => !!(f.topic || f.why);
+const WHEN = [['14', 'Last 2 weeks'], ['30', 'Last month'], ['91', 'Last 3 months'], ['365', 'Last year']];
+const KINDS = [['past', 'Past papers'], ['mock', 'Mocks'], ['other', 'Other practice']];
+const sinceDay = n => { const d = new Date(); d.setDate(d.getDate() - n); return dayKey(d); };
+const afterBar = v => v.slice(v.indexOf('|') + 1);
+const qTopic = q => (q.topic || '').trim() || 'Untagged';
+function paperOk(p, f) {
+  if (f.s && f.s !== 'all' && p.subjectId !== f.s) return false;
+  if (f.paper && f.paper !== p.subjectId + '|' + p.paperId) return false;
+  if (f.topic && !f.topic.startsWith(p.subjectId + '|')) return false;
+  if (f.kind && (p.kind || 'past') !== f.kind) return false;
+  if (f.when && (p.date || '') < sinceDay(+f.when)) return false;
+  return true;
+}
+function qOk(q, f) {
+  if (f.topic && qTopic(q) !== afterBar(f.topic)) return false;
+  if (f.why && !(q.why || []).some(w => reasonParent(w) === f.why)) return false;
+  return true;
+}
+// Papers that pass; with a topic or mistake filter, only papers that have such a question.
+const papersF = (f = F()) => sortedPapers().filter(p => paperOk(p, f) && (!qLevel(f) || (p.questions || []).some(q => qOk(q, f))));
+function fDesc(f) {
+  const out = [];
+  if (f.topic) out.push('on ' + afterBar(f.topic));
+  if (f.why) out.push('that lost marks to “' + (REASONS.find(R => R.id === f.why)?.label || '') + '”');
+  return out.join(' ');
+}
+function setFilter(k, v, quiet) {
+  const f = S.ui.f;
+  if (k === 's') {
+    f.s = v || 'all';
+    for (const o of ['paper', 'topic']) if (f[o] && !f[o].startsWith(f.s + '|')) f[o] = '';
+  } else {
+    f[k] = v || '';
+    if ((k === 'paper' || k === 'topic') && v) {
+      const sid = v.split('|')[0]; f.s = sid;
+      for (const o of ['paper', 'topic']) if (o !== k && f[o] && !f[o].startsWith(sid + '|')) f[o] = '';
+    }
+  }
+  saveUi();
+  if (quiet) return;
+  render();
+  $(`select[data-filt="${k}"]`)?.focus({ preventScroll: true });
+}
+const ICON_FILTER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17l-6.6 7.6v5.6l-3.8 1.9v-7.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+function fbar() {
+  const f = F(), all = sortedPapers();
+  const have = new Set(all.map(p => p.subjectId));
+  const subs = subjects().filter(x => have.has(x.id));
+  const scope = subs.filter(x => f.s === 'all' || x.id === f.s);
+  const o = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
+  const grouped = (x, inner) => inner && scope.length > 1 ? `<optgroup label="${esc(x.name)}">${inner}</optgroup>` : inner;
+  const pill = (k, name, first, opts, missing) => {
+    const on = k === 's' ? f.s !== 'all' : !!f[k];
+    if (!opts && !on) return '';
+    if (on && !opts.includes(`value="${esc(f[k])}"`)) opts += o(f[k], missing, f[k]);
+    return `<span class="fp${on ? ' on' : ''}"><select data-filt="${k}" aria-label="${esc(name)}">${first}${opts}</select>${on ? `<button type="button" class="fx" data-act="fclear" data-k="${k}" aria-label="Clear the ${esc(name.toLowerCase())} filter">×</button>` : ''}</span>`;
+  };
+  const subOpts = subs.length > 1 || f.s !== 'all' ? subs.map(x => o(x.id, x.name, f.s)).join('') : '';
+  const paperOpts = scope.map(x => {
+    const seen = new Map();
+    for (const p of all) if (p.subjectId === x.id && p.paperId && !seen.has(p.paperId)) seen.set(p.paperId, shortPaper(p));
+    const order = id => { const i = x.papers.findIndex(pp => pp.id === id); return i < 0 ? 99 : i; };
+    return grouped(x, [...seen].sort((a, b) => order(a[0]) - order(b[0])).map(([id, n]) => o(x.id + '|' + id, n, f.paper)).join(''));
+  }).join('');
+  const topicOpts = scope.map(x => {
+    const ts = [...new Set(qrows(x.id).map(r => qTopic(r.q)))].sort((a, b) => (a === 'Untagged') - (b === 'Untagged') || a.localeCompare(b));
+    return grouped(x, ts.map(t => o(x.id + '|' + t, t, f.topic)).join(''));
+  }).join('');
+  const used = new Set(); for (const r of qrows('all')) for (const w of r.q.why || []) used.add(reasonParent(w));
+  const whyOpts = REASONS.filter(R => used.has(R.id)).map(R => o(R.id, R.label, f.why)).join('');
+  const kinds = new Set(all.map(p => p.kind || 'past'));
+  const kindOpts = kinds.size > 1 ? KINDS.filter(([k]) => kinds.has(k)).map(([k, n]) => o(k, n, f.kind)).join('') : '';
+  const whenOpts = WHEN.map(([k, n]) => o(k, n, f.when)).join('');
+  const n = papersF(f).length;
+  return `<div class="fbar" role="group" aria-label="Filter what this page shows"><span class="flab" aria-hidden="true">${ICON_FILTER}Filter</span><div class="fpills">
+    ${pill('s', 'Subject', o('all', 'All subjects', f.s), subOpts, subj(f.s)?.name || 'That subject')}${pill('paper', 'Paper', o('', 'All papers', f.paper), paperOpts, 'That paper')}${pill('topic', 'Topic', o('', 'All topics', f.topic), topicOpts, f.topic ? afterBar(f.topic) : '')}${pill('why', 'Mistake', o('', 'Any mistake', f.why), whyOpts, 'That mistake')}${pill('kind', 'Type', o('', 'Any type', f.kind), kindOpts, 'That type')}${pill('when', 'When', o('', 'Any time', f.when), whenOpts, 'That time')}
+  </div>${fOn(f) ? `<div class="fsum"><span class="fcount">${n} of ${plural(all.length, 'paper')}</span><button type="button" class="link" data-act="fclearall">Clear all</button></div>` : ''}</div>`;
+}
+const fNone = what => `<div class="empty"><p>No ${what} match these filters.</p><button type="button" class="btn pri" data-act="fclearall">Clear filters</button></div>`;
+// Progress: scores per paper; with a topic chosen, your score on that topic in each paper.
+function progressSummary(sid) {
+  const f = F();
+  if (!f.topic) return subjectSummary(sid, f);
+  const tf = Object.assign({}, f, { why: '' });
+  const list = papersF(f).filter(p => p.subjectId === sid).map(p => {
+    let got = 0, max = 0;
+    for (const q of p.questions || []) { const m = num(q.max), g = num(q.got); if (m == null || g == null || !qOk(q, tf)) continue; got += Math.min(g, m); max += m; }
+    return { p, s: { got: r1(got), max: r1(max), pct: max ? Math.round(got / max * 100) : null, grade: null } };
+  }).filter(x => x.s.max > 0);
+  const last3 = list.slice(-3);
+  return { n: list.length, list, avg: last3.length ? Math.round(sum(last3, x => x.s.pct) / last3.length) : null };
 }
 function daysToExam() { const d = parseDay(S.profile.examDate); if (!d) return null; const t = parseDay(today()); return Math.round((d - t) / 864e5); }
 
@@ -454,12 +555,12 @@ function render() {
 
 // ---------- overview ----------
 function vOverview() {
-  const papers = sortedPapers();
+  const allPapers = sortedPapers();
   const nd = S.draft && !S.draft.id ? S.draft : lsGet(LS_DRAFT);
   const resume = nd && draftHasContent(nd)
     ? `<div class="resume"><b>You have an unsaved paper</b><span>${esc(subj(nd.subjectId)?.name || '')} ${esc(nd.paperId ? shortPaper(nd) : '')}</span><a class="btn small pri" href="#log">Carry on logging</a><button class="link" data-act="discardNew">Discard it</button></div>` : '';
   const mig = S.migrate ? `<div class="resume"><b>${plural(S.migrate, 'paper')} saved only on this device</b><button class="btn small pri" data-act="migrate">Move into my synced papers</button></div>` : '';
-  if (!papers.length) {
+  if (!allPapers.length) {
     return `<section class="band"><div class="wrap">
       <div class="steps"><div><b>I. Mark the paper</b>Use the official mark scheme.</div><div><b>II. Log each question</b>Marks, topic and why you lost marks – about 3 minutes.</div><div><b>III. Fix the right things</b>${SELF && !S.sample ? 'Weak topics, mistake patterns and your redo list.' : 'Weak topics, redo list and a revision plan from Claude.'}</div></div>
       <a class="btn pri" href="#log">Log your first paper</a>${streakCard()}${resume}${mig}
@@ -468,39 +569,41 @@ function vOverview() {
       <div class="cards">${subjects().map(s => `<a class="card" href="#log" data-act="logsubj" data-s="${esc(s.id)}"><div class="row">${emblem(s.id)}<h3>${esc(s.name)}</h3></div><span class="mut sm">${esc(subjCode(s))} · ${plural(s.papers.length, 'paper')} · ${specTopics(s).length} topics</span></a>`).join('')}</div>
     </div></section>`;
   }
-  const weak = weakest('all');
+  const f = F(), papers = papersF(f), bar = fbar();
+  if (!papers.length) return `<section class="band"><div class="wrap">${bar}<div class="fnone"><h1>Nothing matches these filters</h1><p class="lede nodrop">Try a longer time range or another subject.</p><button type="button" class="btn pri" data-act="fclearall">Clear filters</button></div>${resume}${mig}</div></section>`;
+  const weak = weakest(f);
   const tagged = weak.filter(o => o.topic !== 'Untagged');
   const top = tagged[0] || weak[0];
   const last5 = papers.slice(-5).map(score).filter(s => s.max);
   const avg = last5.length ? Math.round(sum(last5, 'pct') / last5.length) : null;
   const dte = daysToExam();
-  const acc = reasonTotals('all');
+  const acc = reasonTotals(f);
   const title = top && top.topic !== 'Untagged' ? `${esc(top.topic)} is costing you the most marks` : top ? 'Tag each question’s topic to see what to fix' : `${plural(papers.length, 'paper')} logged`;
   const lede = top ? `${r1(top.lost)} marks lost over ${plural(top.n, 'question')} in ${esc(subj(top.subjectId)?.name || '')} – you scored ${top.pct}% on it${top.mainReason ? ', mostly from “' + esc(top.mainReason.label.toLowerCase()) + '”' : ''}.` : 'Log marks question by question to see which topics cost you most.';
   const list = (tagged.length ? tagged : weak).slice(0, 6);
-  const cards = subjects().map(s => {
-    const sm = subjectSummary(s.id); const w = weakest(s.id).filter(o => o.topic !== 'Untagged')[0];
+  const cards = subjects().filter(s => f.s === 'all' || s.id === f.s).map(s => {
+    const sm = subjectSummary(s.id, f); const w = weakest(Object.assign({}, f, { s: s.id })).filter(o => o.topic !== 'Untagged')[0];
     const tg = S.profile.targets[s.id];
     return `<button class="card" data-act="gotoTopics" data-s="${esc(s.id)}">
       <div class="row">${emblem(s.id)}<h3>${esc(s.name)}</h3>${sm.latestGrade ? gradeHtml(sm.latestGrade, 'sm') : ''}</div>
-      <span class="sm">${sm.n ? `${plural(sm.n, 'paper')} · last 3 avg <b>${sm.avg}%</b>` : '<span class="mut">No papers yet</span>'}${tg ? ` · target <b>${esc(tg)}</b>` : ''}</span>
+      <span class="sm">${sm.n ? `${plural(sm.n, 'paper')} · last 3 avg <b>${sm.avg}%</b>` : `<span class="mut">${fOn(f) ? 'No matching papers' : 'No papers yet'}</span>`}${tg ? ` · target <b>${esc(tg)}</b>` : ''}</span>
       ${sm.n >= 2 ? spark(sm.list.map(x => x.s.pct), s.id) : ''}
       ${w ? `<span class="sm">Weakest: <b>${esc(w.topic)}</b> (${w.pct}%)</span>` : ''}
     </button>`;
   }).join('');
-  return `<section class="band"><div class="wrap">
+  return `<section class="band"><div class="wrap">${bar}
     <div class="hero"><div><p class="sm mut">What needs improving most</p><h1>${title}</h1><p class="lede">${lede}</p>
       <div class="chips" style="margin-top:16px"><a class="btn pri" href="#log">Log a paper</a>${top && S.sample ? `<button class="btn" data-act="practise" data-k="${esc(top.key)}">Practise it with Claude</button>` : ''}</div>${streakCard()}</div>
       <div class="figs">
-        <div class="fig"><b>${papers.length}</b><span>papers logged</span></div>
+        <div class="fig"><b>${papers.length}</b><span>${fOn(f) ? 'matching papers' : 'papers logged'}</span></div>
         <div class="fig"><b>${avg ?? '–'}${avg != null ? '%' : ''}</b><span>average, last ${Math.min(5, last5.length)}</span></div>
-        <div class="fig"><b>${openRedo()}</b><span>questions to redo</span></div>
+        <div class="fig"><b>${redoItems(f).filter(x => !x.q.done).length}</b><span>questions to redo</span></div>
         <div class="fig"><b>${dte != null && dte >= 0 ? dte : '–'}</b><span>${dte != null && dte >= 0 ? 'days to first exam' : '<a href="#plan">set exam date</a>'}</span></div>
       </div></div>${resume}${mig}
   </div></section>
-  ${list.length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Fix these first</h2><p class="mut">Ranked by marks lost across every paper. Green is marks scored, oxblood is marks lost.</p><a class="link" href="#topics">All topics</a></div>
+  ${list.length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Fix these first</h2><p class="mut">Ranked by marks lost across ${fOn(f) ? 'the matching papers' : 'every paper'}. Green is marks scored, oxblood is marks lost.</p><a class="link" href="#topics">All topics</a></div>
     <div class="fix">${list.map((o, i) => fixRow(o, i)).join('')}</div></div></section>` : ''}
-  ${Object.keys(acc).length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Why you lose marks</h2></div><p class="insight">${esc(reasonInsight(acc, ''))}</p>${tallBar(acc)}${detailHtml(detailTotals(qrows('all')))}</div></section>` : ''}
+  ${Object.keys(acc).length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Why you lose marks</h2></div><p class="insight">${esc(reasonInsight(acc, ''))}</p>${tallBar(acc)}${detailHtml(detailTotals(qrows(f)))}</div></section>` : ''}
   <section class="section"><div class="wrap"><div class="sechead"><h2>Subjects</h2><p class="mut">Latest grade stamped as a wax seal where you've added grade boundaries.</p></div><div class="cards">${cards}</div></div></section>`;
 }
 function fixRow(o, i) {
@@ -1066,57 +1169,56 @@ function vPaper() {
 }
 
 // ---------- papers list ----------
-function subjFilter(key, withData) {
-  const ids = new Set([...S.papers.values()].map(p => p.subjectId));
-  const list = subjects().filter(s => !withData || ids.has(s.id));
-  const cur = S.ui[key];
-  return `<div class="chips"><button class="chip" data-act="ui" data-k="${key}" data-v="all" aria-pressed="${cur === 'all'}">All subjects</button>${list.map(s => `<button class="chip" data-act="ui" data-k="${key}" data-v="${esc(s.id)}" aria-pressed="${cur === s.id}">${dot(s.id)}${esc(s.name)}</button>`).join('')}</div>`;
-}
 function vPapers() {
-  const f = S.ui.paperSubj;
-  const list = sortedPapers().reverse().filter(p => f === 'all' || p.subjectId === f);
-  return `<section class="band"><div class="wrap"><h1>Your papers</h1><p class="lede">${plural(S.papers.size, 'paper')} logged${S.papers.size ? ', newest first. Open one to see it question by question or edit it.' : '.'}</p></div></section>
-  <section class="section"><div class="wrap">${subjFilter('paperSubj', true)}<div style="height:16px"></div>
+  const f = F(), list = papersF(f).reverse();
+  const matching = p => (p.questions || []).filter(q => qOk(q, f)).length;
+  return `<section class="band"><div class="wrap"><h1>Your papers</h1><p class="lede">${plural(S.papers.size, 'paper')} logged${S.papers.size ? ', newest first. Open one to see it question by question or edit it.' : '.'}</p>${S.papers.size ? fbar() : ''}</div></section>
+  <section class="section"><div class="wrap">
   ${list.length ? `<table class="stack"><thead><tr><th>Sat</th><th>Subject</th><th>Paper</th><th>Series</th><th class="r">Score</th><th class="r">Grade</th></tr></thead><tbody>
-    ${list.map(p => { const sc = score(p); return `<tr class="click" data-act="openPaper" data-p="${esc(p.id)}" tabindex="0"><td class="num">${esc(fmtDay(p.date))}</td><td>${dot(p.subjectId)} ${esc(subj(p.subjectId)?.name || '?')}</td><td><a href="#paper-${esc(p.id)}">${esc(shortPaper(p))}</a></td><td>${esc(seriesLabel(p))}</td><td class="r num">${sc.got}/${sc.max} · <b>${sc.pct ?? '–'}%</b></td><td class="r">${sc.grade ? gradeHtml(sc.grade, 'sm') : '<span class="mut">–</span>'}</td></tr>`; }).join('')}
-  </tbody></table>` : `<div class="empty"><p>No papers here yet.</p><a class="btn pri" href="#log">Log a paper</a></div>`}
+    ${list.map(p => { const sc = score(p); return `<tr class="click" data-act="openPaper" data-p="${esc(p.id)}" tabindex="0"><td class="num">${esc(fmtDay(p.date))}</td><td>${dot(p.subjectId)} ${esc(subj(p.subjectId)?.name || '?')}</td><td><a href="#paper-${esc(p.id)}">${esc(shortPaper(p))}</a>${qLevel(f) ? `<div class="sm mut">${plural(matching(p), 'matching question')}</div>` : ''}</td><td>${esc(seriesLabel(p))}</td><td class="r num">${sc.got}/${sc.max} · <b>${sc.pct ?? '–'}%</b></td><td class="r">${sc.grade ? gradeHtml(sc.grade, 'sm') : '<span class="mut">–</span>'}</td></tr>`; }).join('')}
+  </tbody></table>` : S.papers.size ? fNone('papers') : `<div class="empty"><p>No papers here yet.</p><a class="btn pri" href="#log">Log a paper</a></div>`}
   </div></section>`;
 }
 
 // ---------- topics ----------
 function vTopics() {
-  const f = S.ui.topicSubj, sort = S.ui.topicSort;
+  const f = F(), sort = S.ui.topicSort;
   let list = topicStats(f);
   list = sort === 'pct' ? list.sort((a, b) => a.pct - b.pct || b.lost - a.lost) : list.sort((a, b) => b.lost - a.lost || a.pct - b.pct);
-  const s = f !== 'all' ? subj(f) : null;
-  const tested = new Set(list.map(o => o.topic));
+  const s = f.s !== 'all' ? subj(f.s) : null;
+  const tested = new Set(topicStats(f.s).map(o => o.topic));
   const untested = s ? specTopics(s).filter(t => !tested.has(t)) : [];
-  const bySub = subjects().map(x => ({ s: x, acc: reasonTotals(x.id) })).filter(x => Object.keys(x.acc).length);
+  const bySub = subjects().map(x => ({ s: x, acc: reasonTotals(Object.assign({}, f, { s: x.id })) })).filter(x => Object.keys(x.acc).length);
+  const qs = qLevel(f) ? qrows(f).sort((a, b) => (b.p.date || '').localeCompare(a.p.date || '') || (b.p.createdAt || 0) - (a.p.createdAt || 0)) : [];
   const accF = reasonTotals(f);
-  return `<section class="band"><div class="wrap"><h1>${s ? esc(s.name) + ' topics' : 'Topics'}</h1><p class="lede">Every topic you've been tested on, ${sort === 'pct' ? 'lowest score first' : 'most marks lost first'}. Trend compares your earlier and more recent questions on the topic.</p></div></section>
-  <section class="section"><div class="wrap">${subjFilter('topicSubj', true)}
-    <div class="chips" style="margin-top:10px"><button class="chip" data-act="ui" data-k="topicSort" data-v="lost" aria-pressed="${sort === 'lost'}">Most marks lost</button><button class="chip" data-act="ui" data-k="topicSort" data-v="pct" aria-pressed="${sort === 'pct'}">Lowest score</button></div>
+  return `<section class="band"><div class="wrap"><h1>${s ? esc(s.name) + ' topics' : 'Topics'}</h1><p class="lede">Every topic you've been tested on, ${sort === 'pct' ? 'lowest score first' : 'most marks lost first'}. Trend compares your earlier and more recent questions on the topic.</p>${S.papers.size ? fbar() : ''}</div></section>
+  <section class="section"><div class="wrap">
+    <div class="chips"><button class="chip" data-act="ui" data-k="topicSort" data-v="lost" aria-pressed="${sort === 'lost'}">Most marks lost</button><button class="chip" data-act="ui" data-k="topicSort" data-v="pct" aria-pressed="${sort === 'pct'}">Lowest score</button></div>
     <div style="height:16px"></div>
-    ${list.length ? `<table class="stack"><thead><tr><th>Topic</th>${f === 'all' ? '<th>Subject</th>' : ''}<th style="min-width:140px">Scored</th><th class="r">Lost</th><th class="r">Questions</th><th>Main reason</th><th>Trend</th><th></th></tr></thead><tbody>
-      ${list.map(o => `<tr><td><b>${esc(o.topic)}</b></td>${f === 'all' ? `<td>${dot(o.subjectId)} ${esc(subj(o.subjectId)?.name || '')}</td>` : ''}<td><div class="num sm">${r1(o.got)}/${r1(o.max)} · ${o.pct}%</div>${segBar(o.got, o.max)}</td><td class="r num ${o.lost > 0 ? 'down' : ''}">${o.lost > 0 ? '−' + o.lost : '0'}</td><td class="r num">${o.n}</td><td>${o.mainReason ? esc(o.mainReason.label) : ''}</td><td>${o.trend != null ? `<span class="${o.trend >= 0 ? 'up' : 'down'}">${o.trend >= 0 ? '↑ +' : '↓ '}${o.trend} pts</span>` : '<span class="mut xs">needs 2+</span>'}</td><td>${S.sample && o.lost > 0 ? `<button class="btn small ghost" data-act="practise" data-k="${esc(o.key)}">Practise</button>` : ''}</td></tr>`).join('')}
-    </tbody></table>` : `<div class="empty"><p>No question-level marks${s ? ' for ' + esc(s.name) : ''} yet.</p><a class="btn pri" href="#log">Log a paper</a></div>`}
+    ${list.length ? `<table class="stack"><thead><tr><th>Topic</th>${f.s === 'all' ? '<th>Subject</th>' : ''}<th style="min-width:140px">Scored</th><th class="r">Lost</th><th class="r">Questions</th><th>Main reason</th><th>Trend</th><th></th></tr></thead><tbody>
+      ${list.map(o => `<tr><td><b>${esc(o.topic)}</b></td>${f.s === 'all' ? `<td>${dot(o.subjectId)} ${esc(subj(o.subjectId)?.name || '')}</td>` : ''}<td><div class="num sm">${r1(o.got)}/${r1(o.max)} · ${o.pct}%</div>${segBar(o.got, o.max)}</td><td class="r num ${o.lost > 0 ? 'down' : ''}">${o.lost > 0 ? '−' + o.lost : '0'}</td><td class="r num">${o.n}</td><td>${o.mainReason ? esc(o.mainReason.label) : ''}</td><td>${o.trend != null ? `<span class="${o.trend >= 0 ? 'up' : 'down'}">${o.trend >= 0 ? '↑ +' : '↓ '}${o.trend} pts</span>` : '<span class="mut xs">needs 2+</span>'}</td><td>${S.sample && o.lost > 0 ? `<button class="btn small ghost" data-act="practise" data-k="${esc(o.key)}">Practise</button>` : ''}</td></tr>`).join('')}
+    </tbody></table>` : fOn(f) && qrows('all').length ? fNone('questions') : `<div class="empty"><p>No question-level marks${s ? ' for ' + esc(s.name) : ''} yet.</p><a class="btn pri" href="#log">Log a paper</a></div>`}
   </div></section>
+  ${qs.length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>The questions</h2><p class="mut">${plural(qs.length, 'question')} ${esc(fDesc(f))}, newest first. Open one to see the whole paper.</p></div>
+    <table class="stack"><thead><tr><th>Sat</th><th>Paper</th><th>Question</th><th>Topic</th><th class="r">Marks</th><th>Why</th></tr></thead><tbody>
+    ${qs.slice(0, 150).map(r => `<tr class="click" data-act="openPaper" data-p="${esc(r.p.id)}" tabindex="0"><td class="num">${esc(fmtDay(r.p.date))}</td><td>${dot(r.p.subjectId)} <a href="#paper-${esc(r.p.id)}">${esc(shortPaper(r.p))}</a> <span class="mut sm">${esc(seriesLabel(r.p))}</span></td><td class="num">Q${esc(r.q.q)}</td><td>${esc(qTopic(r.q))}</td><td class="r num">${r1(r.got)}/${r1(r.max)}${r.lost > 0 ? ` <span class="down">−${r1(r.lost)}</span>` : ''}</td><td>${(r.q.why || []).map(w => `<span class="tag red">${esc(reasonLabel(w))}</span>`).join('') || '<span class="mut">–</span>'}</td></tr>`).join('')}
+    </tbody></table></div></section>` : ''}
   ${s && specTopics(s).length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Course coverage</h2><p class="mut">You've been tested on ${specTopics(s).length - untested.length} of ${specTopics(s).length} ${esc(s.name)} spec topics.</p></div>
     <div class="seg" style="height:12px;max-width:520px"><i class="g" style="width:${(1 - untested.length / specTopics(s).length) * 100}%"></i><i style="flex:1;background:var(--line);border-radius:4px"></i></div>
     ${untested.length ? `<details style="margin-top:14px"><summary><b>Not tested yet (${untested.length})</b> – topics no logged paper has covered</summary><div style="margin-top:10px">${untested.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></details>` : ''}</div></section>` : ''}
-  ${f !== 'all' && Object.keys(accF).length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Why you lose marks in ${esc(s?.name || '')}</h2></div><p class="insight">${esc(reasonInsight(accF, ' in ' + (s?.name || '')))}</p>${tallBar(accF)}</div></section>` : ''}
-  ${f === 'all' && bySub.length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Why you lose marks, by subject</h2></div>${bySub.map(x => `<div style="margin-bottom:22px"><h3 style="margin-bottom:8px">${dot(x.s.id)} ${esc(x.s.name)}</h3>${tallBar(x.acc)}</div>`).join('')}</div></section>` : ''}`;
+  ${f.s !== 'all' && Object.keys(accF).length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Why you lose marks in ${esc(s?.name || '')}</h2></div><p class="insight">${esc(reasonInsight(accF, ' in ' + (s?.name || '')))}</p>${tallBar(accF)}</div></section>` : ''}
+  ${f.s === 'all' && bySub.length ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Why you lose marks, by subject</h2></div>${bySub.map(x => `<div style="margin-bottom:22px"><h3 style="margin-bottom:8px">${dot(x.s.id)} ${esc(x.s.name)}</h3>${tallBar(x.acc)}</div>`).join('')}</div></section>` : ''}`;
 }
 
 // ---------- redo ----------
 function vRedo() {
-  const f = S.ui.redoSubj, done = S.ui.redoDone;
-  const all = redoItems();
-  const list = all.filter(x => !!x.q.done === done && (f === 'all' || x.p.subjectId === f));
+  const f = F(), done = S.ui.redoDone;
+  const all = redoItems(f);
+  const list = all.filter(x => !!x.q.done === done);
   const nOpen = all.filter(x => !x.q.done).length, nDone = all.length - nOpen;
-  return `<section class="band"><div class="wrap"><h1>Redo list</h1><p class="lede">Questions you flagged to try again. Redo them without the mark scheme, then mark them off. Tick “Add to my redo list” on any question while logging; it's ticked for you when you didn't know the content or didn't attempt it.</p></div></section>
-  <section class="section"><div class="wrap">${subjFilter('redoSubj', true)}
-    <div class="chips" style="margin-top:10px"><button class="chip" data-act="ui" data-k="redoDone" data-v="0" aria-pressed="${!done}">To redo (${nOpen})</button><button class="chip" data-act="ui" data-k="redoDone" data-v="1" aria-pressed="${done}">Done (${nDone})</button></div>
+  return `<section class="band"><div class="wrap"><h1>Redo list</h1><p class="lede">Questions you flagged to try again. Redo them without the mark scheme, then mark them off. Tick “Add to my redo list” on any question while logging; it's ticked for you when you didn't know the content or didn't attempt it.</p>${S.papers.size ? fbar() : ''}</div></section>
+  <section class="section"><div class="wrap">
+    <div class="chips"><button class="chip" data-act="ui" data-k="redoDone" data-v="0" aria-pressed="${!done}">To redo (${nOpen})</button><button class="chip" data-act="ui" data-k="redoDone" data-v="1" aria-pressed="${done}">Done (${nDone})</button></div>
     <div style="display:grid;gap:14px;margin-top:16px">
     ${list.length ? list.map(({ p, q }) => { const s = subj(p.subjectId); const lost = num(q.max) != null && num(q.got) != null ? num(q.max) - num(q.got) : null;
       return `<div class="redo" data-p="${esc(p.id)}" data-q="${esc(q.id)}"><div class="h">${dot(p.subjectId)}<b>${esc(s?.name || '')} · Q${esc(q.q)}</b><span class="mut sm">${esc(shortPaper(p))} · ${esc(seriesLabel(p))}</span></div>
@@ -1125,7 +1227,7 @@ function vRedo() {
         ${q.note ? `<p class="sm">${esc(q.note)}</p>` : ''}
         ${photosHtml(Object.assign({ photos: [] }, q), 'redo')}
         <div class="chips">${done ? `<button class="btn small ghost" data-act="redoBack">Move back to redo</button>` : `<button class="btn small pri" data-act="redoDone">Got it right now</button><button class="btn small ghost" data-act="redoStuck">Still stuck</button>`}<a class="btn small ghost" href="#paper-${esc(p.id)}">Open paper</a></div>
-        <div class="aiq"></div></div>`; }).join('') : `<div class="empty"><p>${done ? 'Nothing marked as redone yet.' : all.length ? 'All clear – nothing left to redo here.' : 'No questions flagged yet. Tick “Add to my redo list” when logging a paper.'}</p></div>`}
+        <div class="aiq"></div></div>`; }).join('') : !all.length && fOn(f) && redoItems().length ? fNone('flagged questions') : `<div class="empty"><p>${done ? 'Nothing marked as redone yet.' : all.length ? 'All clear – nothing left to redo here.' : 'No questions flagged yet. Tick “Add to my redo list” when logging a paper.'}</p></div>`}
     </div></div></section>`;
 }
 async function updateQ(pid, qid, fn) {
@@ -1138,19 +1240,19 @@ async function updateQ(pid, qid, fn) {
 
 // ---------- progress ----------
 function vProgress() {
-  const subs = subjects().map(s => ({ s, sm: subjectSummary(s.id) })).filter(x => x.sm.n);
-  return `<section class="band"><div class="wrap"><h1>Progress over time</h1><p class="lede">Your score on every paper, by subject, in the order you sat them. Hover or tap a point for the paper and grade.</p></div></section>
+  const f = F(), subs = subjects().map(s => ({ s, sm: progressSummary(s.id) })).filter(x => x.sm.n);
+  return `<section class="band"><div class="wrap"><h1>Progress over time</h1><p class="lede">${f.topic ? `Your score on ${esc(afterBar(f.topic))} in every paper that tested it, in the order you sat them.` : 'Your score on every paper, by subject, in the order you sat them.'} Hover or tap a point for the paper and grade.</p>${S.papers.size ? fbar() : ''}</div></section>
   <section class="section"><div class="wrap">
   ${subs.length ? `<div class="mult">${subs.map(({ s, sm }) => `<div class="chartbox"><div class="row">${dot(s.id)}<h3 style="flex:1">${esc(s.name)}</h3><span class="sm mut">${plural(sm.n, 'paper')} · last 3 avg <b style="color:var(--ink)">${sm.avg}%</b></span></div><svg data-chart="${esc(s.id)}" role="img" aria-label="${esc(s.name)} scores over time: ${sm.list.map(x => x.s.pct + '%').join(', ')}"></svg></div>`).join('')}</div>
   <details style="margin-top:22px"><summary><b>Show as a table</b></summary><table class="stack" style="margin-top:10px"><thead><tr><th>Subject</th><th>Sat</th><th>Paper</th><th class="r">Score</th><th class="r">Grade</th></tr></thead><tbody>
     ${subs.flatMap(({ s, sm }) => sm.list.map(({ p, s: sc }) => `<tr><td>${esc(s.name)}</td><td>${esc(fmtDay(p.date))}</td><td>${esc(shortPaper(p))} · ${esc(seriesLabel(p))}</td><td class="r num">${sc.pct}%</td><td class="r">${esc(sc.grade || '–')}</td></tr>`)).join('')}
-  </tbody></table></details>` : `<div class="empty"><p>Log a paper to start your progress charts.</p><a class="btn pri" href="#log">Log a paper</a></div>`}
+  </tbody></table></details>` : S.papers.size && fOn(f) ? fNone('papers') : `<div class="empty"><p>Log a paper to start your progress charts.</p><a class="btn pri" href="#log">Log a paper</a></div>`}
   </div></section>`;
 }
 const chartRO = new ResizeObserver(entries => entries.forEach(e => drawChart(e.target)));
 function drawCharts() { chartRO.disconnect(); $$('svg[data-chart]').forEach(svg => { chartRO.observe(svg); drawChart(svg); }); }
 function drawChart(svg) {
-  const sid = svg.dataset.chart, sm = subjectSummary(sid);
+  const sid = svg.dataset.chart, sm = progressSummary(sid);
   const W = Math.round(svg.getBoundingClientRect().width), H = 190; if (!W) return;
   const L = 34, R = 64, T = 12, B = 26, n = sm.list.length;
   const x = i => n === 1 ? L + (W - L - R) / 2 : L + i * (W - L - R) / (n - 1);
@@ -1279,7 +1381,9 @@ const acts = {
   undo: () => { const u = toast.undo; $('#toast').hidden = true; toast.undo = null; u?.(); },
   migrate: () => Store.migrateLocal().catch(saveErr),
   logsubj: (a, e) => { e.preventDefault(); setDraft(newDraft(a.dataset.s)); location.hash === '#log' ? route() : (location.hash = 'log'); },
-  gotoTopics: a => { S.ui.topicSubj = a.dataset.s; saveUi(); location.hash = 'topics'; },
+  gotoTopics: a => { setFilter('s', a.dataset.s, true); location.hash = 'topics'; },
+  fclear: a => setFilter(a.dataset.k, a.dataset.k === 's' ? 'all' : ''),
+  fclearall: () => { S.ui.f = Object.assign({}, BLANK_F); saveUi(); render(); },
   ui: a => { const k = a.dataset.k; let v = a.dataset.v; if (k === 'redoDone') v = v === '1'; if (k === 'planIdx') v = +v; S.ui[k] = v; saveUi(); render(); },
   openPaper: a => location.hash = 'paper-' + a.dataset.p,
   practise: a => practise(a.dataset.k),
@@ -1453,6 +1557,7 @@ document.addEventListener('change', e => {
     if (!(v >= 1 && v <= 240)) { t.value = T.dur[T.mode]; return toast('Choose a length from 1 to 240 minutes'); }
     T.dur[T.mode] = v; setMode(T.mode); render(); return;
   }
+  if (t.matches('select[data-filt]')) return setFilter(t.dataset.filt, t.value);
   if (t.matches('select[data-tchime]')) {
     if (t.value === 'custom' && !T.chimeName) { t.value = T.chime; $('input[data-tchimefile]')?.click(); return; }
     T.chime = t.value; tSave(); ensureAudio(); chime();

@@ -80,7 +80,7 @@ test.describe('Analysis pages', () => {
     const first = page.locator('table.stack tbody tr').first();
     await expect(first).toContainText('Circle theorems');
     const all = await page.locator('table.stack tbody tr').count();
-    await page.locator('#view .chip', { hasText: 'English Language' }).first().click();
+    await page.selectOption('select[data-filt=s]', 'englang');
     await expect(page.locator('table.stack tbody tr').first()).toContainText('P1 Q');
     expect(await page.locator('table.stack tbody tr').count()).toBeLessThan(all);
   });
