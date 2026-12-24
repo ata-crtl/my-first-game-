@@ -266,3 +266,16 @@ test.describe('Changing a saved paper', () => {
     await expect(page.locator('.qrow').first().locator('[data-f=got]')).toBeFocused();
   });
 });
+
+test('a reason chip on another question works first time, even as “+ Part” moves', async ({ page }) => {
+  await open(page);
+  await startPaper(page, 'Maths', 'Paper 4', '2023');
+  await fillQuestion(page, 0, { got: 1, max: 4 });
+  await fillQuestion(page, 1, { got: 0, max: 3 });
+  await page.locator('.qrow').nth(0).locator('[data-f=got]').focus();
+  const chip = page.locator('.qrow').nth(1).getByRole('button', { name: 'Misread question' });
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.qrow').nth(0).getByRole('button', { name: 'Careless slip', exact: true }).click();
+  await expect(page.locator('.qrow').nth(0).getByRole('button', { name: 'Careless slip', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});

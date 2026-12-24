@@ -20,12 +20,20 @@ const sum = (a, f) => a.reduce((t, x) => t + (typeof f === 'function' ? f(x) : x
 const GRADES = ['9', '8', '7', '6', '5', '4', '3', '2', '1'];
 const REASONS = SPEC.reasons;
 const DETAIL = new Map(SPEC.detail.map(d => [d.id, d]));
-const reasonLabel = id => REASONS.find(R => R.id === id)?.label || DETAIL.get(id)?.label || id;
-const reasonParent = id => REASONS.some(R => R.id === id) ? id : DETAIL.get(id)?.parent;
+// Your own reasons ({ id, label, sid: subject or '' for every subject, off: no longer offered }) live in the profile.
+const myReasons = () => S.profile?.reasons || [];
+const customR = id => myReasons().find(r => r.id === id);
+const allReasons = () => [...REASONS, ...myReasons()];
+const ownReasons = sid => myReasons().filter(r => !r.off && (!r.sid || r.sid === sid));
+const reasonLabel = id => REASONS.find(R => R.id === id)?.label || DETAIL.get(id)?.label || customR(id)?.label || 'Your own reason';
+const reasonShort = id => REASONS.find(R => R.id === id)?.short || customR(id)?.label || 'unspecified';
+const reasonParent = id => REASONS.some(R => R.id === id) || customR(id) ? id : DETAIL.get(id)?.parent;
 const detailReasons = sid => (SPEC.detailFor[sid] || SPEC.detailFor.other).map(id => DETAIL.get(id)).filter(Boolean);
 const SELF = !!window.TRACKER_SELFHOST; // the self-hosted edition (server/), not claude.ai
 const RCOL = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)'];
-const RDARK = [false, false, false, true, false, false]; // label ink inside the fill: near-black on yellow
+const RDARK = [false, false, false, true, false, false];
+const CCOL = ['var(--s7)', 'var(--s8)', '#2f7f9a', '#8a6a2c', '#7a4f8f', '#3f6f4a', '#9a5a3a', '#5b6b70'];
+const rcol = i => i < RCOL.length ? RCOL[i] : CCOL[(i - RCOL.length) % CCOL.length]; // label ink inside the fill: near-black on yellow
 const LS_KEY = 'gcse-tracker:v1', LS_DRAFT = 'gcse-tracker:draft', LS_UI = 'gcse-tracker:ui';
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
 const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -41,7 +49,8 @@ const S = {
 };
 function normProfile(p) {
   p = p ? clone(p) : {};
-  return { targets: p.targets || {}, hidden: p.hidden || [], custom: p.custom || [], customTopics: p.customTopics || {}, bank: p.bank || {}, examDate: p.examDate || '', hours: p.hours || '' };
+  return { targets: p.targets || {}, hidden: p.hidden || [], custom: p.custom || [], customTopics: p.customTopics || {}, bank: p.bank || {}, examDate: p.examDate || '', hours: p.hours || '',
+    reasons: Array.isArray(p.reasons) ? p.reasons.filter(r => r && typeof r.id === 'string' && typeof r.label === 'string' && r.label.trim()) : [] };
 }
 const saveUi = () => lsSet(LS_UI, S.ui);
 S.ui.f = Object.assign({ s: 'all', paper: '', topic: '', why: '', kind: '', when: '' }, S.ui.f && typeof S.ui.f === 'object' ? S.ui.f : {});
@@ -164,7 +173,7 @@ function topicStats(filter) {
       o.trend = Math.round((sum(B, 'got') / sum(B, 'max') - sum(A, 'got') / sum(A, 'max')) * 100);
     }
     const top = Object.entries(o.reasons).filter(([k]) => k !== 'none').sort((a, b) => b[1] - a[1])[0];
-    o.mainReason = top ? REASONS.find(R => R.id === top[0]) : null;
+    o.mainReason = top ? allReasons().find(R => R.id === top[0]) : null;
   }
   return [...map.values()];
 }
@@ -209,7 +218,7 @@ const papersF = (f = F()) => sortedPapers().filter(p => paperOk(p, f) && (!qLeve
 function fDesc(f) {
   const out = [];
   if (f.topic) out.push('on ' + afterBar(f.topic));
-  if (f.why) out.push('that lost marks to “' + (REASONS.find(R => R.id === f.why)?.label || '') + '”');
+  if (f.why) out.push('that lost marks to “' + reasonLabel(f.why) + '”');
   return out.join(' ');
 }
 function setFilter(k, v, quiet) {
@@ -255,7 +264,7 @@ function fbar() {
     return grouped(x, ts.map(t => o(x.id + '|' + t, t, f.topic)).join(''));
   }).join('');
   const used = new Set(); for (const r of qrows('all')) for (const w of r.q.why || []) used.add(reasonParent(w));
-  const whyOpts = REASONS.filter(R => used.has(R.id)).map(R => o(R.id, R.label, f.why)).join('');
+  const whyOpts = allReasons().filter(R => used.has(R.id)).map(R => o(R.id, R.label, f.why)).join('');
   const kinds = new Set(all.map(p => p.kind || 'past'));
   const kindOpts = kinds.size > 1 ? KINDS.filter(([k]) => kinds.has(k)).map(([k, n]) => o(k, n, f.kind)).join('') : '';
   const whenOpts = WHEN.map(([k, n]) => o(k, n, f.when)).join('');
@@ -443,13 +452,13 @@ const safeUrl = u => typeof u === 'string' && /^https:\/\//i.test(u.trim()) ? u.
 const gradeHtml = (g, cls = '') => g ? `<span class="gc ${cls}">${esc(g)}</span>` : `<span class="gc none ${cls}" title="Add grade boundaries to see a grade">–</span>`;
 function segBar(got, max) { const g = max ? got / max * 100 : 0; return `<div class="seg" role="img" aria-label="${pct(got, max)}% scored"><i class="g" style="width:${g}%"></i><i class="l" style="width:${100 - g}%"></i></div>`; }
 function tallBar(acc) {
-  const parts = REASONS.map((R, i) => ({ R, i, v: acc[R.id] || 0 })).filter(x => x.v > 0);
+  const parts = allReasons().map((R, i) => ({ R, i, v: acc[R.id] || 0 })).filter(x => x.v > 0);
   if (acc.none) parts.push({ R: { id: 'none', label: 'No reason given' }, i: -1, v: acc.none });
   const tot = sum(parts, 'v');
   if (!tot) return '';
-  const bar = parts.map(x => { const sh = x.v / tot * 100; const col = x.i >= 0 ? RCOL[x.i] : 'var(--axis)'; const dk = x.i < 0 || RDARK[x.i];
+  const bar = parts.map(x => { const sh = x.v / tot * 100; const col = x.i >= 0 ? rcol(x.i) : 'var(--axis)'; const dk = x.i < 0 || !!RDARK[x.i];
     return `<span class="${dk ? 'dk' : ''}" style="flex:${x.v} 1 0;background:${col}" data-tip="${esc(x.R.label)}\n${r1(x.v)} marks lost · ${Math.round(sh)}%">${sh >= 9 ? Math.round(sh) + '%' : ''}</span>`; }).join('');
-  const leg = parts.map(x => `<span><i style="background:${x.i >= 0 ? RCOL[x.i] : 'var(--axis)'}"></i>${esc(x.R.label)} <b class="num">${r1(x.v)}</b></span>`).join('');
+  const leg = parts.map(x => `<span><i style="background:${x.i >= 0 ? rcol(x.i) : 'var(--axis)'}"></i>${esc(x.R.label)} <b class="num">${r1(x.v)}</b></span>`).join('');
   return `<div class="tall" role="img" aria-label="${esc(parts.map(x => x.R.label + ' ' + Math.round(x.v / tot * 100) + '%').join(', '))}">${bar}</div><div class="legend">${leg}</div>`;
 }
 function reasonInsight(acc, scope) {
@@ -457,7 +466,7 @@ function reasonInsight(acc, scope) {
   if (!tot) return '';
   const tech = (acc.careless || 0) + (acc.misread || 0) + (acc.technique || 0) + (acc.time || 0);
   const know = (acc.knowledge || 0) + (acc.blank || 0);
-  const top = REASONS.map(R => [R, acc[R.id] || 0]).sort((a, b) => b[1] - a[1])[0];
+  const top = allReasons().map(R => [R, acc[R.id] || 0]).sort((a, b) => b[1] - a[1])[0];
   if (tech / tot >= 0.45) return `${Math.round(tech / tot * 100)}% of the marks you lose${scope} come from slips, misreading, technique or timing – not missing knowledge. Checking answers and reading each question twice will win these back fastest.`;
   if (know / tot >= 0.5) return `${Math.round(know / tot * 100)}% of the marks you lose${scope} are content you didn't know or didn't attempt. Revise the topics below before doing more full papers.`;
   return top[1] ? `Your biggest single cause of lost marks${scope} is “${top[0].label.toLowerCase()}” (${Math.round(top[1] / tot * 100)}%).` : '';
@@ -703,10 +712,17 @@ function questionsHtml(d) {
     <p class="warnline" id="sumwarn"></p>`;
 }
 const isPart = l => /^\d+\s*(\.\d+|\(?[a-z]\)?|\([ivx]+\))$/i.test(String(l || '').trim());
-function qRow(q) {
-  const chip = R => `<button type="button" class="chip" data-act="why" data-r="${R.id}" aria-pressed="${q.why.includes(R.id)}">${esc(R.label)}</button>`;
+function whyChips(q) {
+  const chip = R => `<button type="button" class="chip" data-act="why" data-r="${esc(R.id)}" aria-pressed="${q.why.includes(R.id)}">${esc(R.label)}</button>`;
   const sid = S.draft?.subjectId, more = detailReasons(sid);
-  const why = REASONS.map(chip).join('') + (more.length ? `<span class="whysub">More specific – ${esc(subj(sid)?.name || 'this subject')}</span>` + more.map(chip).join('') : '')
+  const own = ownReasons(sid); for (const id of q.why) { const r = customR(id); if (r && !own.includes(r)) own.push(r); }
+  return REASONS.map(chip).join('') + (more.length ? `<span class="whysub">More specific – ${esc(subj(sid)?.name || 'this subject')}</span>` + more.map(chip).join('') : '')
+    + (own.length ? `<span class="whysub">Your own</span>` + own.map(chip).join('') : '')
+    + `<button type="button" class="chip addwhy" data-act="addWhy" aria-label="Add your own reason for losing marks">+ Your own</button>`;
+}
+function refreshWhy() { $$('#ed .qrow').forEach(row => { const q = S.draft?.questions.find(x => x.id === row.dataset.q); const c = row.querySelector('.whychips'); if (q && c && !c.querySelector('.whyform')) c.innerHTML = whyChips(q); }); }
+function qRow(q) {
+  const why = `<span class="whychips">${whyChips(q)}</span>`
     + `<button type="button" class="link whyai" data-act="explainQ" data-needs-ai ${S.sample ? '' : 'hidden'}>Let Claude work it out</button><div class="aiw"></div>`;
   return `<div class="qrow${isPart(q.q) ? ' part' : ''}" data-q="${esc(q.id)}">
     <input class="qn" data-f="q" value="${esc(q.q)}" aria-label="Question number">
@@ -745,7 +761,14 @@ function syncRow(row, q) {
 }
 function syncAllRows() { const d = S.draft; if (!d) return; $$('.qrow').forEach(r => { const q = d.questions.find(x => x.id === r.dataset.q); if (q) syncRow(r, q); }); syncTotals(); refreshPartControls(); }
 // Tapping into a question shows its "+ Part" button.
-document.addEventListener('focusin', e => { const row = e.target.closest?.('#qlist .qrow'); if (!row) return; const q = S.draft?.questions.find(x => x.id === row.dataset.q); if (q && qBase(q.q) !== partFocus) showPartFor(qBase(q.q)); });
+// While a mouse button or finger is down, wait until it's lifted: moving the button straight away shifts
+// the page under the pointer, and the tap that moved focus (say, on a reason chip) would be lost.
+let pointerIsDown = false, pendingPart = null;
+document.addEventListener('pointerdown', () => { pointerIsDown = true; }, true);
+const pointerDone = () => { pointerIsDown = false; if (pendingPart != null) { const b = pendingPart; pendingPart = null; setTimeout(() => { if (b !== partFocus) showPartFor(b); }, 0); } };
+document.addEventListener('pointerup', pointerDone, true);
+document.addEventListener('pointercancel', pointerDone, true);
+document.addEventListener('focusin', e => { const row = e.target.closest?.('#qlist .qrow'); if (!row) return; const q = S.draft?.questions.find(x => x.id === row.dataset.q); if (!q || qBase(q.q) === partFocus) return; if (pointerIsDown) pendingPart = qBase(q.q); else showPartFor(qBase(q.q)); });
 function syncTotals() {
   const d = S.draft; if (!d || !$('#tsc')) return;
   const p = cleanPaper(d), s = score(p), pd = paperDef(p);
@@ -1018,7 +1041,7 @@ async function explainQ(q, row) {
   if (g >= m) return toast('Full marks on this one');
   let blobs = [];
   try { blobs = await Promise.all(q.photos.slice(0, S.lim?.images?.maxCount || 2).map(ph => photoBlob(ph.id))); } catch { blobs = []; }
-  const ans = q.photos.some(p => p.kind === 'answer'), opts = [...REASONS, ...detailReasons(s.id)], web = d.kind === 'past' && !!d.year;
+  const ans = q.photos.some(p => p.kind === 'answer'), opts = [...REASONS, ...detailReasons(s.id), ...ownReasons(s.id)], web = d.kind === 'past' && !!d.year;
   out.innerHTML = '<div class="ai"><b>Claude is working out where the marks went…</b><span class="sm mut">This can take a minute.</span></div>';
   const prompt = `A UK GCSE student scored ${g}/${m} on question ${q.q} of ${examLine(d, s, pd)}${q.topic ? ' (topic: ' + q.topic + ')' : ''}.${q.note ? ' Their note: "' + q.note + '".' : ''}
 ${blobs.length ? `The attached photo${blobs.length > 1 ? 's show the question and/or their answer' : ' shows ' + (ans ? 'their answer' : 'the question')}.` : 'There is no photo of their answer.'}
@@ -1069,7 +1092,7 @@ Reply with only JSON: {"topic": "exact topic from the list, or a short new topic
 function practise(key) {
   const o = topicStats('all').find(x => x.key === key); if (!o || !S.sample) return;
   const s = subj(o.subjectId);
-  const reasons = Object.entries(o.reasons).filter(([k]) => k !== 'none').map(([k, v]) => `${REASONS.find(R => R.id === k)?.label}: ${r1(v)} marks`).join(', ');
+  const reasons = Object.entries(o.reasons).filter(([k]) => k !== 'none').map(([k, v]) => `${reasonLabel(k)}: ${r1(v)} marks`).join(', ');
   openDlg(`<div class="dlg"><header><h2>${esc(o.topic)}</h2><button type="button" class="x" data-act="close" aria-label="Close">×</button></header><div class="body"><p class="sm mut" style="margin-bottom:12px">${esc(s?.name || '')} · you scored ${o.pct}% over ${plural(o.n, 'question')}. Claude writes the key points, the traps behind your mistakes and three exam-style questions, with the mark scheme at the end so you can cover it.</p><div class="aiout" id="aiout">Thinking…</div></div><footer><button type="button" class="btn ghost" data-act="close">Close</button><button type="button" class="btn pri" id="again">New questions</button></footer></div>`);
   const prompt = `You are an expert ${s?.board} GCSE ${s?.name} tutor (specification ${s?.code}${s?.tier ? ', ' + s.tier + ' tier' : ''}). A student keeps losing marks on the topic "${o.topic}": they scored ${r1(o.got)}/${r1(o.max)} (${o.pct}%) over ${o.n} exam questions. Why they lost marks: ${reasons || 'not recorded'}.${o.notes.length ? ' Their own notes: ' + o.notes.slice(-6).join(' | ') + '.' : ''}
 Write, in plain text with no Markdown symbols (no #, no **), using short numbered lines:
@@ -1293,9 +1316,9 @@ function planData() {
   lines.push('\nSUBJECTS (board, target grade, latest grade, average of last 3 papers):');
   for (const s of subjects()) { const sm = subjectSummary(s.id); lines.push(`- ${s.name} (${subjCode(s)}): target ${S.profile.targets[s.id] || 'not set'}, latest grade ${sm.latestGrade || 'unknown'}, ${sm.n ? sm.avg + '% avg over last ' + Math.min(3, sm.n) + ' papers, ' + sm.n + ' papers logged' : 'no papers logged'}`); }
   lines.push('\nWEAKEST TOPICS (marks lost, score, main reasons):');
-  for (const o of weakest('all').slice(0, 30)) lines.push(`- ${subj(o.subjectId)?.name} | ${o.topic}: lost ${o.lost} of ${r1(o.max)} (${o.pct}% scored) over ${o.n} questions; reasons: ${Object.entries(o.reasons).map(([k, v]) => (REASONS.find(R => R.id === k)?.short || 'unspecified') + ' ' + r1(v)).join(', ')}${o.trend != null ? '; trend ' + (o.trend >= 0 ? '+' : '') + o.trend + ' pts' : ''}`);
+  for (const o of weakest('all').slice(0, 30)) lines.push(`- ${subj(o.subjectId)?.name} | ${o.topic}: lost ${o.lost} of ${r1(o.max)} (${o.pct}% scored) over ${o.n} questions; reasons: ${Object.entries(o.reasons).map(([k, v]) => (k === 'none' ? 'unspecified' : reasonShort(k)) + ' ' + r1(v)).join(', ')}${o.trend != null ? '; trend ' + (o.trend >= 0 ? '+' : '') + o.trend + ' pts' : ''}`);
   lines.push('\nWHY MARKS ARE LOST, BY SUBJECT:');
-  for (const s of subjects()) { const a = reasonTotals(s.id); if (Object.keys(a).length) lines.push(`- ${s.name}: ` + Object.entries(a).map(([k, v]) => (REASONS.find(R => R.id === k)?.short || 'unspecified') + ' ' + r1(v)).join(', ')); }
+  for (const s of subjects()) { const a = reasonTotals(s.id); if (Object.keys(a).length) lines.push(`- ${s.name}: ` + Object.entries(a).map(([k, v]) => (k === 'none' ? 'unspecified' : reasonShort(k)) + ' ' + r1(v)).join(', ')); }
   const rd = redoItems().filter(x => !x.q.done);
   { const dt = Object.entries(detailTotals(qrows('all'))).sort((a, b) => b[1] - a[1]).slice(0, 8); if (dt.length) lines.push('\nMOST COMMON SPECIFIC MISTAKES: ' + dt.map(([k, v]) => DETAIL.get(k).label + ' ' + r1(v) + ' marks').join('; ') + '.'); }
   { const fs = focusStats(); const by = Object.entries(fs.bySub).map(([k, v]) => (subj(k)?.name || 'no subject') + ' ' + Math.round(v) + ' min').join(', '); lines.push(`\nFOCUS TIME (timer) last 7 days: ${fs.weekTotal} min${by ? ' – ' + by : ''}; current streak ${fs.streak} days.`); }
@@ -1360,6 +1383,8 @@ function vSubjects() {
       <div style="display:flex;gap:8px"><input placeholder="Add a topic" data-newtopic="${esc(s.id)}" aria-label="New topic for ${esc(s.name)}"><button class="btn small ghost" data-act="addTopic" data-s="${esc(s.id)}">Add</button></div>
       <div class="chips"><button class="btn small ghost" data-act="toggleHide" data-s="${esc(s.id)}">${hid ? 'Show' : 'Hide'}</button>${s.id.startsWith('c_') ? `<button class="btn small ghost" data-act="editSubj" data-s="${esc(s.id)}">Edit</button><button class="btn small ghost red" data-act="delSubj" data-s="${esc(s.id)}">Delete</button>` : ''}</div></div>`; }).join('')}
     <div class="card" style="cursor:default;align-content:start"><div class="row"><h3>Your own subject</h3></div><span class="sm mut">Any GCSE that isn't listed: History, Geography, a language, RE, Art… Give it its papers and topics, then log papers for it like any other.</span><div class="chips"><button type="button" class="btn small pri" data-act="newSubj">Add a subject</button></div></div></div></div></section>
+  ${myReasons().some(r => !r.off) ? `<section class="section"><div class="wrap"><div class="sechead"><h2>Your own reasons for losing marks</h2><p class="mut">Rename them or choose where they're offered. Add more while logging with “+ Your own” under any question.</p></div>
+    <div class="ownwhy">${myReasons().filter(r => !r.off).map(r => `<div class="owr"><input value="${esc(r.label)}" maxlength="40" data-rlabel="${esc(r.id)}" aria-label="Name of your reason ${esc(r.label)}"><select data-rscope="${esc(r.id)}" aria-label="Where “${esc(r.label)}” is offered"><option value="">Every subject</option>${allSubjects().map(x => `<option value="${esc(x.id)}" ${r.sid === x.id ? 'selected' : ''}>${esc(x.name)} only</option>`).join('')}</select><button type="button" class="x" data-act="rmWhy" data-id="${esc(r.id)}" aria-label="Remove ${esc(r.label)}">×</button></div>`).join('')}</div></div></section>` : ''}
   ${SELF ? '<section class="section"><div class="wrap narrow" id="aiset"></div></section>' : ''}
   ${SELF ? `<section class="section"><div class="wrap"><h2>Use it on all your devices</h2><p class="mut" style="margin:8px 0 16px;max-width:70ch">Every device shows the same papers when you sign in with the same username.</p>
     <div class="days">
@@ -1422,6 +1447,44 @@ const acts = {
     q.why = on ? [...q.why, r] : q.why.filter(x => x !== r); a.setAttribute('aria-pressed', on);
     if (on && ['knowledge', 'blank'].includes(reasonParent(r)) && !q.redoTouched) { q.redo = true; const c = row.querySelector('[data-f=redo]'); if (c) c.checked = true; }
     persistDraft(); },
+  addWhy: a => {
+    const f = document.createElement('span'); f.className = 'whyform';
+    const sn = subj(S.draft?.subjectId)?.name;
+    f.innerHTML = `<input maxlength="40" placeholder="e.g. Forgot to convert units" aria-label="Your own reason for losing marks" data-newwhy><span class="whyopts">${sn ? `<label class="check"><input type="checkbox" data-whyall> Every subject, not just ${esc(sn)}</label>` : ''}<button type="button" class="btn small" data-act="saveWhy">Add</button><button type="button" class="link" data-act="cancelWhy">Cancel</button></span>`;
+    a.replaceWith(f); f.querySelector('input').focus();
+  },
+  cancelWhy: a => { const [row, q] = rowQ(a); if (!q) return; row.querySelector('.whychips').innerHTML = whyChips(q); row.querySelector('[data-act=addWhy]')?.focus(); },
+  saveWhy: async a => {
+    const [row, q] = rowQ(a); if (!q) return;
+    const f = a.closest('.whyform'), inp = f.querySelector('[data-newwhy]');
+    const label = inp.value.replace(/\s+/g, ' ').trim().slice(0, 40), low = label.toLowerCase();
+    if (!label) { inp.focus(); return toast('Type your reason first'); }
+    const sid = f.querySelector('[data-whyall]')?.checked ? '' : (S.draft?.subjectId || '');
+    const builtIn = [...REASONS, ...detailReasons(S.draft?.subjectId)].find(R => R.label.toLowerCase() === low);
+    let id = builtIn?.id;
+    if (!id) {
+      const same = myReasons().find(r => r.label.toLowerCase() === low);
+      if (!same && myReasons().filter(r => !r.off).length >= 40) return toast('You can have up to 40 of your own reasons – remove some in Subjects');
+      const ok = await saveProfile(p => {
+        const ex = p.reasons.find(r => r.label.toLowerCase() === low);
+        if (ex) { ex.off = false; if (ex.sid && ex.sid !== sid) ex.sid = ''; }
+        else { let nid; do nid = 'own_' + Math.random().toString(36).slice(2, 9); while (p.reasons.some(r => r.id === nid)); p.reasons.push({ id: nid, label, sid }); }
+      });
+      if (!ok) return;
+      id = myReasons().find(r => r.label.toLowerCase() === low)?.id;
+    }
+    if (!id) return;
+    if (!q.why.includes(id)) q.why = [...q.why, id];
+    persistDraft(); row.querySelector('.whychips').innerHTML = whyChips(q); refreshWhy();
+    row.querySelector(`[data-act=why][data-r="${CSS.escape(id)}"]`)?.focus();
+    toast(builtIn ? `“${builtIn.label}” is already there – ticked it` : `Added “${label}” – it's offered on every question${sid ? ' in ' + (subj(sid)?.name || 'this subject') : ''} now`);
+  },
+  rmWhy: async a => {
+    const r = customR(a.dataset.id); if (!r) return;
+    let n = 0; for (const p of S.papers.values()) for (const q of p.questions || []) if ((q.why || []).includes(r.id)) n++;
+    if (!(await ask(`Remove “${r.label}”?`, n ? `It's ticked on ${plural(n, 'question')}. They keep it, and it stays in your charts; it just won't be offered when you log.` : "It won't be offered when you log any more.", 'Remove'))) return;
+    if (await saveProfile(p => { const x = p.reasons.find(y => y.id === r.id); if (!x) return; if (n) x.off = true; else p.reasons = p.reasons.filter(y => y.id !== r.id); })) { toast('Reason removed'); render(); }
+  },
   delQ: a => { const [row, q] = rowQ(a); if (!q) return; const d = S.draft; const i = d.questions.indexOf(q); d.questions.splice(i, 1); row.remove(); persistDraft(); syncTotals(); refreshAddButtons();
     toast(`Question ${q.q} deleted`, () => { d.questions.splice(i, 0, q); if (S.draft === d) { render(); } }); },
   rmFile: a => {
@@ -1509,6 +1572,7 @@ const acts = {
         }
         const str = t => typeof t === 'string' ? t.trim().slice(0, 80) : '';
         for (const [sid, ts] of Object.entries(pr.customTopics || {})) if (/^[\w-]{1,60}$/.test(sid) && Array.isArray(ts)) { const to = remap[sid] || sid; p.customTopics[to] = [...new Set([...(p.customTopics[to] || []), ...ts.map(str).filter(Boolean)])].slice(0, 300); }
+        for (const r of Array.isArray(pr.reasons) ? pr.reasons : []) if (r && typeof r.id === 'string' && /^own_[a-z0-9]{1,12}$/.test(r.id) && typeof r.label === 'string' && r.label.trim() && !p.reasons.some(x => x.id === r.id)) p.reasons.push({ id: r.id, label: r.label.replace(/\s+/g, ' ').trim().slice(0, 40), sid: typeof r.sid === 'string' && /^[\w-]{0,60}$/.test(r.sid) ? (remap[r.sid] || r.sid) : '', off: !!r.off });
         for (const [sid, g] of Object.entries(pr.targets || {})) { const to = remap[sid] || sid; if (GRADES.includes(g) && !p.targets[to]) p.targets[to] = g; }
         for (const [k, b] of Object.entries(pr.bank || {})) if (!p.bank[k] && b && typeof b === 'object') { const v = Object.fromEntries(Object.entries(b).filter(([g, n]) => GRADES.includes(g) && Number.isFinite(n))); if (Object.keys(v).length) p.bank[k] = v; }
         if (!p.examDate && typeof pr.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(pr.examDate)) p.examDate = pr.examDate;
@@ -1549,6 +1613,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('tr[data-act]')) acts[e.target.dataset.act]?.(e.target);
+  if (e.target.matches?.('[data-newwhy]')) { if (e.key === 'Enter') { e.preventDefault(); acts.saveWhy(e.target); } else if (e.key === 'Escape') { e.preventDefault(); acts.cancelWhy(e.target); } }
   if (e.key === 'Enter' && e.target.matches('.qrow [data-f=max]')) { e.preventDefault(); const nx = e.target.closest('.qrow').nextElementSibling; if (nx) nx.querySelector('[data-f=got]').focus(); else { const q = addQuestions(1); $(`.qrow[data-q="${q.id}"] .topic`)?.focus(); } }
 });
 document.addEventListener('input', e => {
@@ -1572,6 +1637,15 @@ document.addEventListener('change', e => {
     T.dur[T.mode] = v; setMode(T.mode); render(); return;
   }
   if (t.matches('select[data-filt]')) return setFilter(t.dataset.filt, t.value);
+  if (t.matches('input[data-rlabel]')) {
+    const id = t.dataset.rlabel, r = customR(id), label = t.value.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!r || label === r.label) return;
+    const clash = !label ? 'Give it a name' : [...REASONS, ...myReasons().filter(x => x.id !== id)].some(x => x.label.toLowerCase() === label.toLowerCase()) ? 'You already have a reason with that name' : '';
+    if (clash) { t.value = r.label; return toast(clash); }
+    saveProfile(p => { const x = p.reasons.find(y => y.id === id); if (x) x.label = label; }).then(ok => ok && toast('Renamed'));
+    return;
+  }
+  if (t.matches('select[data-rscope]')) { const id = t.dataset.rscope; saveProfile(p => { const x = p.reasons.find(y => y.id === id); if (x) x.sid = t.value; }).then(ok => ok && toast(t.value ? `Offered in ${subj(t.value)?.name || 'that subject'} only` : 'Offered in every subject')); return; }
   if (t.matches('select[data-tchime]')) {
     if (t.value === 'custom' && !T.chimeName) { t.value = T.chime; $('input[data-tchimefile]')?.click(); return; }
     T.chime = t.value; tSave(); ensureAudio(); chime();

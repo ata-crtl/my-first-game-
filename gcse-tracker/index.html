@@ -477,6 +477,19 @@ table.qedit tr.click:focus-visible{outline:2px solid var(--focus);outline-offset
 .qrow.flash{animation:qflash 1.8s ease-out}
 @keyframes qflash{0%,30%{background:rgba(201,167,90,.32)}100%{background:transparent}}
 @media (prefers-reduced-motion:reduce){.qrow.flash{animation:none;outline:2px solid #c9a75a}}
+/* ===== your own reasons for losing marks ===== */
+.whychips{display:contents}
+.why .chip.addwhy{border-style:dashed;background:transparent;box-shadow:none;color:var(--ox);font-style:italic}
+.why .chip.addwhy:hover{background:rgba(122,31,36,.06)}
+.whyform{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 10px;border:1px dashed var(--rule);background:#fdf9f0}
+.whyform input[data-newwhy]{flex:1 1 220px;width:auto;min-height:40px}
+.whyopts{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.whyopts .check{font-size:15px}
+.ownwhy{display:grid;gap:8px;max-width:640px}
+.owr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,200px) 40px;gap:8px;align-items:center}
+.owr .x{width:40px;height:40px;border:1px solid var(--line);background:transparent;font-size:20px;cursor:pointer;color:var(--mut)}
+.owr .x:hover{color:var(--ox);border-color:var(--ox)}
+@media (max-width:560px){.owr{grid-template-columns:minmax(0,1fr) 40px}.owr select{grid-column:1;grid-row:2}}
 @media (max-width:560px){.streakb span{display:none}.addpart{margin-left:18px}.addpart::before{left:-12px;width:8px}.qrow.part{margin-left:18px}.qrow.part::before{left:-12px;width:8px}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
